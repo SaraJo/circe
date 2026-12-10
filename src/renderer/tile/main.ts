@@ -120,6 +120,9 @@ function applyCharacter(c: Character | null): void {
   }
   const name = c?.name ?? 'Circe';
   document.getElementById('who')!.textContent = name;
+  const tagline = document.getElementById('tagline')!;
+  tagline.textContent = c?.tagline ?? '';
+  tagline.hidden = !tagline.textContent;
   // The initials fall back with `#who`'s own name, so a malformed or missing
   // character never leaves the two disagreeing about who this tile is.
   face.textContent = initials(name);
