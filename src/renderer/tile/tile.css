@@ -14,6 +14,14 @@
 }
 
 /**
+ * Every text size in this file is multiplied by this, so tile text can be made
+ * larger or smaller in one place without changing the tile's layout.
+ */
+:root {
+  --font-scale: 1.25;
+}
+
+/**
  * Nothing here may paint a background. The window is transparent and the card
  * fills it, so anything painted on `body` would be a second, squarer layer
  * showing through the card's rounded corners.
@@ -26,6 +34,8 @@ body {
   background: transparent;
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+  /* The browser default, made explicit so message text follows the scale. */
+  font-size: calc(16px * var(--font-scale));
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
@@ -85,17 +95,17 @@ body {
   border-radius: 11px;
   color: var(--text);
   background: rgba(0, 0, 0, 0.16);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale));
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
 .tile:has(#orchestrator-help:not([hidden])) #memory { right: 50px; }
 #memory:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
-.context-receipt { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--tile-border); border-radius: 8px; font-size: 11px; -webkit-app-region: no-drag; overflow-wrap: anywhere; }
+.context-receipt { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--tile-border); border-radius: 8px; font-size: calc(11px * var(--font-scale)); -webkit-app-region: no-drag; overflow-wrap: anywhere; }
 .context-receipt summary { cursor: pointer; opacity: .8; }
 .context-receipt p, .context-receipt blockquote { white-space: pre-wrap; }
-.context-receipt button { font-size: 10px; color: var(--text); background: transparent; border: 1px solid var(--tile-border); border-radius: 5px; margin: 3px; cursor: pointer; }
-.checkpoint h3 { font-size: 12px; margin-bottom: 4px; }
+.context-receipt button { font-size: calc(10px * var(--font-scale)); color: var(--text); background: transparent; border: 1px solid var(--tile-border); border-radius: 5px; margin: 3px; cursor: pointer; }
+.checkpoint h3 { font-size: calc(12px * var(--font-scale)); margin-bottom: 4px; }
 #orchestrator-help-trigger {
   width: 22px;
   height: 22px;
@@ -124,7 +134,7 @@ body {
   color: var(--text);
   background: var(--tile-bg);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale));
   line-height: 1.4;
   opacity: 0;
   visibility: hidden;
@@ -182,7 +192,7 @@ footer {
   gap: 3px;
 }
 #model {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale));
   line-height: 1.4;
   color: var(--muted);
   overflow: hidden;
@@ -190,9 +200,38 @@ footer {
   white-space: nowrap;
 }
 #who {
-  font-size: 16px;
+  font-size: calc(16px * var(--font-scale));
   font-weight: 600;
   letter-spacing: 0.3px;
+  flex-shrink: 0;
+}
+.name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* Arcade-cabinet label: blocky mono caps, a neon glow in the tile's accent,
+   and a hard offset shadow like an 8-bit sprite. White text keeps it legible
+   whatever the accent colour is. */
+#tagline {
+  font-family: 'SF Mono', ui-monospace, monospace;
+  font-size: calc(10.5px * var(--font-scale));
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  color: var(--text);
+  padding: 3px 6px 3px 7px;
+  border: 1px solid var(--accent-soft);
+  border-radius: 2px;
+  background: var(--accent-glow);
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.55), 0 0 6px var(--accent);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35), 0 0 8px var(--accent-glow);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 /*
@@ -211,7 +250,7 @@ footer {
   display: grid;
   place-items: center;
   /* Scaled with the circle so the initials fallback still fills it. */
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   font-weight: 600;
   padding: 0;
   color: var(--text);
@@ -257,7 +296,7 @@ footer {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 9px;
   background: rgba(0, 0, 0, 0.12);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale));
   -webkit-app-region: no-drag;
 }
 #context-health[hidden],
@@ -365,13 +404,13 @@ footer {
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 5px 4px 5px 8px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale));
   white-space: nowrap;
 }
 .tab-close {
   padding: 4px 7px 5px 3px;
   color: var(--muted);
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale));
   line-height: 1;
 }
 .tab-scroll,
@@ -381,7 +420,7 @@ footer {
   height: 27px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 8px;
-  font-size: 17px;
+  font-size: calc(17px * var(--font-scale));
   line-height: 1;
 }
 .tab-select:hover,
@@ -406,7 +445,7 @@ footer {
   gap: 8px;
   padding-right: 4px;
   margin-bottom: 10px;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale));
   line-height: 1.4;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
@@ -456,7 +495,7 @@ footer {
   align-self: flex-start;
   color: var(--muted);
   font-family: 'SF Mono', ui-monospace, monospace;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale));
 }
 
 .permission {
@@ -467,7 +506,7 @@ footer {
   align-self: stretch;
 }
 .permission-heading {
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale));
   font-weight: 600;
   margin-bottom: 7px;
 }
@@ -477,7 +516,7 @@ footer {
   border-radius: 7px;
   background: rgba(0, 0, 0, 0.35);
   color: var(--text);
-  font: 11px/1.4 'SF Mono', ui-monospace, monospace;
+  font: calc(11px * var(--font-scale))/1.4 'SF Mono', ui-monospace, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 126px;
@@ -487,7 +526,7 @@ footer {
 .permission-outcome {
   margin-top: 6px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale));
 }
 .permission-actions {
   display: flex;
@@ -504,7 +543,7 @@ footer {
   background: var(--accent-glow);
   color: var(--text);
   font: inherit;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale));
   cursor: pointer;
 }
 .permission-actions button.deny {
@@ -543,10 +582,10 @@ footer {
   font-weight: 600;
   line-height: 1.25;
 }
-.msg.md h1 { font-size: 16px; }
-.msg.md h2 { font-size: 14px; }
-.msg.md h3 { font-size: 13px; }
-.msg.md h4 { font-size: 12px; color: var(--muted); }
+.msg.md h1 { font-size: calc(16px * var(--font-scale)); }
+.msg.md h2 { font-size: calc(14px * var(--font-scale)); }
+.msg.md h3 { font-size: calc(13px * var(--font-scale)); }
+.msg.md h4 { font-size: calc(12px * var(--font-scale)); color: var(--muted); }
 .msg.md ul,
 .msg.md ol {
   margin: 4px 0 8px;
@@ -566,7 +605,7 @@ footer {
   padding: 1px 5px;
   border-radius: 4px;
   font-family: 'SF Mono', ui-monospace, monospace;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale));
 }
 /* The tile never resizes, so anything wider than it scrolls inside its own
    bubble rather than pushing the layout out. */
@@ -578,7 +617,7 @@ footer {
   margin: 6px 0;
   overflow-x: auto;
   max-width: 100%;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale));
   line-height: 1.45;
 }
 .msg.md pre code {
@@ -610,7 +649,7 @@ footer {
   max-width: 100%;
   border-collapse: collapse;
   margin: 6px 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale));
 }
 .msg.md th,
 .msg.md td {
@@ -635,7 +674,7 @@ textarea {
   flex: 1;
   resize: none;
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale));
   color: var(--text);
   background: var(--input-bg);
   border: 1px solid var(--tile-border);
@@ -665,7 +704,7 @@ textarea:focus {
   color: var(--text);
   padding: 8px 14px;
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale));
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
@@ -692,7 +731,7 @@ textarea:focus {
   background: var(--input-bg);
   color: var(--text);
   cursor: pointer;
-  font-size: 20px;
+  font-size: calc(20px * var(--font-scale));
   padding: 4px 8px;
 }
 #attachment-preview:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -700,8 +739,8 @@ textarea:focus {
 .attachment-item { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 #attachment-preview .conversation-image { width: 64px; height: 64px; object-fit: contain; }
 #attachment-preview button { color: var(--text); background: var(--input-bg); border: 1px solid var(--tile-border); border-radius: 6px; cursor: pointer; }
-#attachment-status { white-space: pre-line; color: var(--muted); font-size: 12px; padding: 4px 0; }
-.file-attachment { min-width: 0; overflow-wrap: anywhere; font-size: 12px; padding: 6px 8px; border: 1px solid var(--tile-border); border-radius: 6px; }
+#attachment-status { white-space: pre-line; color: var(--muted); font-size: calc(12px * var(--font-scale)); padding: 4px 0; }
+.file-attachment { min-width: 0; overflow-wrap: anywhere; font-size: calc(12px * var(--font-scale)); padding: 6px 8px; border: 1px solid var(--tile-border); border-radius: 6px; }
 .conversation-image { display: block; max-width: 100%; max-height: 240px; object-fit: contain; border-radius: 6px; margin-top: 4px; }
 footer textarea { min-width: 0; }
 
