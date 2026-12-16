@@ -11,8 +11,10 @@ Circe is a small macOS desktop companion for Hermes. It can create a themed
 coordinator for a new setup or adopt an existing Hermes fleet, then gives each
 usable profile its own lightweight conversation tile.
 
-Hermes remains responsible for providers, profiles, sessions, tools, and agent
-data. Circe owns onboarding, desktop windows, presentation, and the small amount
+Hermes remains responsible for profiles, onboarding queries, avatar generation,
+and Telegram. Each tile can select Hermes or experimental FreeHand for its
+conversations, with that harness owning provider authentication, sessions, and
+tool execution. Circe owns onboarding, desktop windows, presentation, and the small amount
 of state needed to reopen a conversation. Circe also owns an optional local
 personal-fact store shared by its tiles; Hermes memory remains independent.
 It also keeps agent-scoped task history, cited checkpoints, and context receipts
@@ -52,7 +54,12 @@ for new conversations captured while memory is enabled.
   customized copies are preserved.
 - Opens existing usable profiles as separate themed desktop tiles.
 - Notices profiles created while Circe is running and opens their tiles.
-- Streams messages and tool activity through Hermes ACP.
+- Streams messages and tool activity through Hermes or FreeHand ACP. Select a
+  harness per agent from its tile header while idle. Both can run side by side;
+  switching preserves separate backend tabs. Existing agents default to Hermes.
+  FreeHand uses its own installation, model configuration, and credentials on
+  macOS/Linux. Its tile explicitly shows that commands run without approval
+  prompts. Native Windows retains Hermes. See [setup](../README.md#experimental-harness-choice).
 - Saves original user and assistant text in agent-scoped task history and builds
   local structured checkpoints with cited sources. Handoffs link continuations;
   blank tabs start separate tasks. **Context used** exposes the context supplied
@@ -68,8 +75,11 @@ for new conversations captured while memory is enabled.
   context across its tiles. The **Memory** button and **Circe → Memory…** window
   let users review sources, edit, search, forget, and disable memory. Local
   models require setup; see [personal memory](USER_MEMORY.md).
-- Shows the active conversation model beneath each agent name, using the model
-  reported by Hermes when that conversation is created or restored.
+- Shows the active conversation model beneath each agent name and offers a model
+  picker when its harness advertises choices over ACP. Switching while idle
+  applies to the active conversation. FreeHand requires the optional
+  [ACP model-selection patch](FREEHAND_MODEL_SWITCHING.md), which supports models
+  within the session's configured connection.
 - Gives each tile a persistent conversation tab strip when Hermes supports
   session loading: create blank tabs, replay earlier tabs, and close Circe's
   bookmark without deleting the Hermes conversation. New conversations take a

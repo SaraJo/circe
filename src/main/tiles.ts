@@ -9,6 +9,7 @@ import { readTileState, stateFor, withProfileTabs, writeTileState } from './tile
 import type { TileMemory } from './memory/service';
 import { withPersonalContext, contextReceiptId } from '../shared/memoryPrompt';
 import type { PreparedContext } from '../shared/context';
+import { harnessLabel, harnessStateKey, type HarnessId } from '../shared/harness';
 
 interface ContextTurn { chunks: string[]; characters: number; prepared?: PreparedContext }
 
@@ -36,6 +37,9 @@ export interface TileWindow {
 
 /** The slice of `AcpClient` a tile drives. Extends what `restore.ts` needs. */
 export interface TileClient extends SessionClient {
+  modelsForSession?(sessionId: string): import('../shared/models').SessionModels | null;
+  setSessionModel?(sessionId: string, modelId: string): Promise<void>;
+  readonly harness?: HarnessId;
   modelForSession?(sessionId: string): string | null;
   start(): Promise<void>;
   stop(): void;
@@ -54,6 +58,7 @@ export interface TileDeps {
   memory?: TileMemory;
   createWindow(character: Character, profileId: string, index: number): TileWindow;
   createClient(opts: TileClientOptions): TileClient;
+  selectHarness?(profileId: string, harness: HarnessId): Promise<void>;
 }
 
 /**
@@ -111,7 +116,9 @@ interface Tile {
   titles: Record<string, string>;
   activeIndex: number;
   tabBusy: boolean;
+  changingHarness?: boolean;
   startingTab?: boolean;
+  modelChange?: Promise<void>;
   turnsInFlight: number;
   handoff: { sessionId: string; chunks: string[] } | null;
   contextTurns: Map<string, ContextTurn>;
@@ -146,6 +153,50 @@ export class TileRegistry {
   }
 
   activeSessionId(profileId: string): string | null { return this.tiles.get(profileId)?.session.activeSessionId ?? null; }
+
+  harnessForProfile(profileId: string): HarnessId {
+    return this.tiles.get(profileId)?.client.harness ?? 'hermes';
+  }
+
+  canChangeHarness(profileId: string): boolean {
+    const tile = this.tiles.get(profileId);
+    return !!tile && !!this.deps.selectHarness && !tile.tabBusy && !tile.handoff &&
+      tile.turnsInFlight === 0 && tile.pendingPermissions.size === 0;
+  }
+
+  /** Each backend retains its own tabs. No transcript or session id crosses runtimes. */
+  async changeHarness(profileId: string, harness: HarnessId): Promise<void> {
+    const tile = this.tiles.get(profileId);
+    if (!tile || !this.canChangeHarness(profileId) || this.harnessForProfile(profileId) === harness) return;
+    tile.tabBusy = true;
+    tile.changingHarness = true;
+    this.emitTabs(tile);
+    try {
+      await this.stateWrite;
+      if (this.tiles.get(profileId) !== tile) return;
+      await this.deps.selectHarness!(profileId, harness);
+      if (this.tiles.get(profileId) !== tile) return;
+      // Create the replacement window before closing the old one. On Linux,
+      // closing the last window first would quit the application.
+      this.tiles.delete(profileId);
+      const reopening = this.launch(tile.character, profileId);
+      if (!this.tiles.has(profileId)) {
+        this.tiles.set(profileId, tile);
+        await reopening;
+        return;
+      }
+      tile.client.stop();
+      tile.session.reset();
+      tile.win.close();
+      await reopening;
+    } catch (error) {
+      if (this.tiles.get(profileId) !== tile) return;
+      tile.tabBusy = false;
+      tile.changingHarness = false;
+      this.emitTabs(tile);
+      this.say(tile, `Could not switch harness: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 
   /**
    * Which profile an IPC event belongs to, or null.
@@ -296,7 +347,8 @@ export class TileRegistry {
     try {
       await client.start();
       if (!isCurrent()) return;
-      const saved = stateFor(await readTileState(this.deps.hermes), profileId);
+      const stateKey = harnessStateKey(profileId, client.harness);
+      const saved = stateFor(await readTileState(this.deps.hermes), stateKey);
       const renamed: string[] = [];
       if (saved.titles && typeof saved.titles === 'object') {
         for (const [id, title] of Object.entries(saved.titles)) {
@@ -309,7 +361,7 @@ export class TileRegistry {
       const restored = await restoreOrCreateSession({
         hermes: this.deps.hermes,
         client,
-        profileId,
+        profileId: stateKey,
         session,
         emit: (update) => this.emit(win, update),
         tileReady: newTile.ready,
@@ -342,8 +394,10 @@ export class TileRegistry {
       this.emitTabs(newTile);
       const message = err instanceof Error ? err.message : String(err);
       this.say(newTile,
-        "I couldn't reach the Hermes agent behind this tile, so I can't respond yet. " +
-          'Check that Hermes is installed and set up (`hermes setup` in a terminal), ' +
+        `I couldn't reach the ${harnessLabel(client.harness ?? 'hermes')} agent behind this tile, so I can't respond yet. ` +
+          (client.harness === 'freehand'
+            ? 'Check that FreeHand is installed and signed in (`freehand login` in a terminal), '
+            : 'Check that Hermes is installed and set up (`hermes setup` in a terminal), ') +
           `then close this tile and start over.\n\n(${message})`,
       );
       // Whatever was typed while the tile was starting is already drawn as the
@@ -367,9 +421,18 @@ export class TileRegistry {
   async prompt(profileId: string, text: unknown): Promise<void> {
     const tile = this.tiles.get(profileId);
     if (!tile) return;
+    if (tile.changingHarness) {
+      this.emit(tile.win, { sessionUpdate: 'circe/turn-end' });
+      this.say(tile, 'Your message was not sent while this agent was switching harnesses. Send it again once the tile reconnects.');
+      return;
+    }
     if (!isTilePrompt(text)) {
       this.say(tile, 'Your message was not sent. Attach one local file, or a PNG, JPEG, WebP, or GIF image up to 5 MB.');
       return;
+    }
+    if (tile.modelChange) {
+      await tile.modelChange;
+      if (this.tiles.get(profileId) !== tile) return;
     }
     const route = tile.session.route(text);
     // Held: a launch is in flight and will either send this or, if it fails,
@@ -502,6 +565,33 @@ export class TileRegistry {
     if (!tile || !this.canSwitchTabs(tile) || index === tile.activeIndex) return;
     if (!Number.isInteger(index) || index < 0 || index >= tile.tabs.length) return;
     await this.changeActiveTab(tile, index);
+  }
+
+  /** Switches only the conversation owned by this window. */
+  async changeModel(profileId: string, modelId: string): Promise<void> {
+    const tile = this.tiles.get(profileId);
+    const sessionId = tile?.session.activeSessionId;
+    if (!tile || !sessionId || tile.tabBusy || tile.turnsInFlight || tile.pendingPermissions.size || tile.handoff) return;
+    const models = tile.client.modelsForSession?.(sessionId);
+    if (!tile.client.setSessionModel || !models?.availableModels.some((choice) => choice.id === modelId) || models.currentModelId === modelId) return;
+    tile.tabBusy = true;
+    this.emitTabs(tile);
+    tile.modelChange = (async () => {
+      try {
+        await tile.client.setSessionModel!(sessionId, modelId);
+      } catch (error) {
+        if (this.tiles.get(profileId) === tile) {
+          this.say(tile, `I couldn't switch models. (${error instanceof Error ? error.message : String(error)})`);
+        }
+      } finally {
+        if (this.tiles.get(profileId) === tile) {
+          tile.tabBusy = false;
+          tile.modelChange = undefined;
+          this.emitTabs(tile);
+        }
+      }
+    })();
+    await tile.modelChange;
   }
 
   /** Starts over inside the active tab without adding or removing a tab. */
@@ -857,12 +947,13 @@ export class TileRegistry {
     if (!title) return Promise.resolve();
     const write = this.stateWrite.then(async () => {
       const file = await readTileState(this.deps.hermes);
-      const profile = stateFor(file, tile.profileId);
+      const key = harnessStateKey(tile.profileId, tile.client.harness);
+      const profile = stateFor(file, key);
       await writeTileState(this.deps.hermes, {
         ...file,
         profiles: {
           ...file.profiles,
-          [tile.profileId]: { ...profile, titles: { ...profile.titles, [sessionId]: title } },
+          [key]: { ...profile, titles: { ...profile.titles, [sessionId]: title } },
         },
       });
     });
@@ -877,7 +968,7 @@ export class TileRegistry {
       const file = await readTileState(this.deps.hermes);
       await writeTileState(
         this.deps.hermes,
-        withProfileTabs(file, tile.profileId, tabs, activeIndex),
+        withProfileTabs(file, harnessStateKey(tile.profileId, tile.client.harness), tabs, activeIndex),
       );
     });
     // Keep the queue usable if a future runtime stops swallowing write errors.
@@ -895,6 +986,8 @@ export class TileRegistry {
   private emitTabs(tile: Tile): void {
     if (!tile.loaded || tile.win.isDestroyed()) return;
     const view: TileTabsView = {
+      harness: tile.client.harness ?? 'hermes',
+      canChangeHarness: this.canChangeHarness(tile.profileId),
       count: tile.tabs.length + (tile.startingTab ? 1 : 0),
       canCreate: this.canCreateTab(tile),
       canSwitch: this.canSwitchTabs(tile),
@@ -902,6 +995,10 @@ export class TileRegistry {
       model: tile.session.activeSessionId
         ? tile.client.modelForSession?.(tile.session.activeSessionId) ?? null
         : null,
+      ...(tile.client.modelsForSession && tile.session.activeSessionId ? {
+        models: tile.client.modelsForSession(tile.session.activeSessionId),
+        canChangeModel: !!tile.client.setSessionModel && !tile.tabBusy && tile.turnsInFlight === 0 && tile.pendingPermissions.size === 0 && !tile.handoff,
+      } : {}),
       titles: [...tile.tabs.map((id) => tile.titles[id] ?? ''), ...(tile.startingTab ? ['Starting…'] : [])],
       activeIndex: tile.startingTab ? tile.tabs.length : tile.activeIndex,
       busy: tile.tabBusy || tile.turnsInFlight > 0 || tile.pendingPermissions.size > 0,

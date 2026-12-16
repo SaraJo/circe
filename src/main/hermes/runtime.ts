@@ -57,7 +57,7 @@ export function avatarPath(profileId: string): string {
   return profileFilePath(profileId, 'avatar.png');
 }
 
-/** Everything Circe is allowed to ask of Hermes. Nothing else may shell out. */
+/** Hermes profile and one-shot operations. Conversation launches are owned by harness.ts and acp.ts. */
 export interface HermesRuntime {
   paths(): HermesPaths;
   /** Resolved version string, or null when Hermes is not installed. */

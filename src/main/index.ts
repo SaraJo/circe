@@ -33,6 +33,7 @@ import { detectPrimaryFace } from './faceFocus';
 import { ensureRetainedTheme } from './existingAppearance';
 import { replaceAvatarFromUpload } from './avatarReplacement';
 import { generateAvatar } from './generatedAvatar';
+import { readHarness, resolveHarnessLaunch, selectHarness } from './harness';
 
 app.setName('Circe');
 // A single owner prevents competing processes from replacing the same memory database.
@@ -214,7 +215,18 @@ function createRegistry(): TileRegistry {
       adaptTileWindow(
         createTileWindow(character, profileId, index, profileId === orchestratorProfileId),
       ),
-    createClient: (opts) => new AcpClient({ ...opts, mcpServers: contextServer?.config(opts.profileId) }),
+    createClient: (opts) => {
+      const client: AcpClient = new AcpClient({
+        ...opts,
+        resolveLaunch: async () => {
+          client.harness = await readHarness(hermes, opts.profileId);
+          return resolveHarnessLaunch(hermes, opts.profileId, client.harness);
+        },
+        mcpServers: contextServer?.config(opts.profileId),
+      });
+      return client;
+    },
+    selectHarness: (profileId, harness) => selectHarness(hermes, profileId, harness),
   });
 }
 
@@ -407,10 +419,34 @@ function registerIpc(): void {
     if (profileId === null) return;
     tiles.close(profileId);
   });
+  ipcMain.on('tile:choose-harness', (e) => {
+    const profileId = tiles.profileForSender(e.sender);
+    if (profileId === null || !tiles.canChangeHarness(profileId)) return;
+    const parent = BrowserWindow.fromWebContents(e.sender);
+    if (!parent) return;
+    const registry = tiles;
+    void dialog.showMessageBox(parent, {
+      title: 'Choose an agent harness',
+      message: 'Which harness should run this agent?',
+      detail: 'Each harness keeps separate conversations. Switching back restores its tabs. Your agent’s identity and Circe memory stay with this tile.\n\nFreeHand is experimental and must be installed and signed in separately. It runs commands with your account’s access, without tool approval prompts or a sandbox. Hermes still manages agent profiles, onboarding, and Telegram.',
+      buttons: ['Hermes', 'FreeHand (experimental)', 'Cancel'],
+      defaultId: registry.harnessForProfile(profileId) === 'freehand' ? 1 : 0,
+      cancelId: 2,
+      noLink: true,
+    }).then(({ response }) => {
+      if (tiles !== registry || registry.profileForSender(e.sender) !== profileId || response === 2) return;
+      return registry.changeHarness(profileId, response === 1 ? 'freehand' : 'hermes');
+    }).catch((error) => console.error('Could not choose an agent harness.', error));
+  });
   ipcMain.on('tile:new-tab', (e) => {
     const profileId = tiles.profileForSender(e.sender);
     if (profileId === null) return;
     void tiles.newTab(profileId);
+  });
+  ipcMain.on('tile:change-model', (e, modelId: unknown) => {
+    const profileId = tiles.profileForSender(e.sender);
+    if (profileId === null || typeof modelId !== 'string') return;
+    void tiles.changeModel(profileId, modelId);
   });
   ipcMain.on('tile:switch-tab', (e, index: unknown) => {
     const profileId = tiles.profileForSender(e.sender);

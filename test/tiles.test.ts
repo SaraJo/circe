@@ -12,6 +12,7 @@ import type { Character } from '../src/shared/types';
 import type { TileMemory } from '../src/main/memory/service';
 import { originalUserMessage, withPersonalContext } from '../src/shared/memoryPrompt';
 import type { PreparedContext } from '../src/shared/context';
+import type { HarnessId } from '../src/shared/harness';
 
 const PALETTE = { bg: '#1e2952', border: '#c7d2fe', accent: '#a5b4fc' };
 
@@ -161,6 +162,7 @@ class FakeWindow implements TileWindow {
 }
 
 class FakeClient implements TileClient {
+  harness: HarnessId = 'hermes';
   readonly models = new Map<string, string>();
   modelForSession(sessionId: string): string | null {
     return this.models.get(sessionId) ?? null;
@@ -236,6 +238,7 @@ class FakeClient implements TileClient {
 }
 
 interface Harness {
+  deps: TileDeps;
   registry: TileRegistry;
   windows: FakeWindow[];
   clients: FakeClient[];
@@ -285,6 +288,7 @@ function harness(startError: Error | null = null, memory?: TileMemory): Harness 
     },
   };
   return {
+    deps,
     registry: new TileRegistry(deps),
     windows,
     clients,
@@ -303,6 +307,85 @@ async function launched(h: Harness, profileId = 'default'): Promise<void> {
   h.windows[h.windows.length - 1]!.fireLoaded();
   await launch;
 }
+
+describe('per-agent harness selection', () => {
+  function multiHarness() {
+    const h = harness();
+    const choices = new Map<string, HarnessId>();
+    const create = h.deps.createClient;
+    h.deps.createClient = (opts) => {
+      const client = create(opts) as FakeClient;
+      client.harness = choices.get(opts.profileId) ?? 'hermes';
+      client.canLoadSession = true;
+      return client;
+    };
+    h.deps.selectHarness = vi.fn(async (profile, id) => { choices.set(profile, id); });
+    return h;
+  }
+
+  async function switchTo(h: Harness, id: HarnessId): Promise<void> {
+    const switching = h.registry.changeHarness('default', id);
+    await flushMicrotasks();
+    h.windows.at(-1)!.fireLoaded();
+    await switching;
+  }
+
+  it('runs different harnesses side by side and restores each backend’s own tabs', async () => {
+    const h = multiHarness();
+    h.hermes.files.set('circe/state.json', JSON.stringify({ version: 1, profiles: {
+      default: { tabs: ['hermes-saved'], activeIndex: 0, titles: { 'hermes-saved': 'Hermes work' } },
+      'freehand:default': { tabs: ['freehand-saved'], activeIndex: 0, titles: { 'freehand-saved': 'FreeHand work' } },
+    } }));
+    await launched(h);
+    await launched(h, 'ford');
+    await switchTo(h, 'freehand');
+    expect(h.clients[2]!.loads).toEqual(['freehand-saved']);
+    expect(h.registry.harnessForProfile('default')).toBe('freehand');
+    expect(h.registry.harnessForProfile('ford')).toBe('hermes');
+    expect(h.clients[1]!.stopped).toBe(0);
+    expect(h.windows[2]!.tabs().at(-1)).toMatchObject({ harness: 'freehand', titles: ['FreeHand work'] });
+    await h.registry.newTab('default');
+    const state = JSON.parse(h.hermes.files.get('circe/state.json')!);
+    expect(state.profiles.default.tabs).toEqual(['hermes-saved']);
+    expect(state.profiles['freehand:default'].tabs).toHaveLength(2);
+    await switchTo(h, 'hermes');
+    expect(h.clients[3]!.loads).toEqual(['hermes-saved']);
+    expect(h.windows[3]!.tabs().at(-1)).toMatchObject({ harness: 'hermes', titles: ['Hermes work'] });
+  });
+
+  it('refuses to switch during a running turn and retains the current backend on validation failure', async () => {
+    const h = multiHarness();
+    await launched(h);
+    const turn = h.registry.prompt('default', 'Do some work');
+    expect(h.registry.canChangeHarness('default')).toBe(false);
+    await h.registry.changeHarness('default', 'freehand');
+    expect(h.deps.selectHarness).not.toHaveBeenCalled();
+    h.clients[0]!.finishTurn();
+    await turn;
+    h.deps.selectHarness = vi.fn().mockRejectedValue(new Error('FreeHand is unavailable'));
+    await h.registry.changeHarness('default', 'freehand');
+    expect(h.clients[0]!.stopped).toBe(0);
+    expect(h.registry.harnessForProfile('default')).toBe('hermes');
+    expect(h.registry.canChangeHarness('default')).toBe(true);
+    expect(h.windows[0]!.openings().at(-1)).toContain('FreeHand is unavailable');
+  });
+
+  it('does not send messages or accept another switch while selection is being saved', async () => {
+    const h = multiHarness();
+    await launched(h);
+    let fail!: (error: Error) => void;
+    h.deps.selectHarness = () => new Promise((_resolve, reject) => { fail = reject; });
+    const switching = h.registry.changeHarness('default', 'freehand');
+    await flushMicrotasks();
+    await h.registry.prompt('default', 'A message during switching');
+    expect(h.clients[0]!.prompts).toEqual([]);
+    expect(h.registry.canChangeHarness('default')).toBe(false);
+    expect(h.windows[0]!.openings().at(-1)).toContain('was not sent');
+    fail(new Error('write failed'));
+    await switching;
+    expect(h.registry.canChangeHarness('default')).toBe(true);
+  });
+});
 
 describe('launching a tile', () => {
   it('creates one window and one client, and starts the client', async () => {
@@ -438,6 +521,8 @@ describe('conversation tabs', () => {
     await launchedWithTabs(h);
 
     expect(h.windows[0]!.tabs().at(-1)).toEqual({
+      harness: 'hermes',
+      canChangeHarness: false,
       count: 1,
       canCreate: true,
       canSwitch: true,
@@ -1779,5 +1864,64 @@ describe('personal memory in tile conversations', () => {
     h.registry.close('default'); release('Saved fact'); await closing;
     expect(h.clients[0]!.prompts).toHaveLength(1);
     expect(memory.capture).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('window model selection', () => {
+  function enableModels(client: FakeClient) {
+    const models = {
+      currentModelId: 'first:a',
+      availableModels: [{ id: 'first:a', name: 'A', provider: 'first' }, { id: 'second:b', name: 'B', provider: 'second' }],
+    };
+    const capabilities = client as TileClient;
+    capabilities.modelsForSession = () => models;
+    const change = vi.fn(async (_sessionId: string, id: string) => { models.currentModelId = id; });
+    capabilities.setSessionModel = change;
+    return change;
+  }
+
+  it('routes model selection to one window and rejects unlisted choices', async () => {
+    const h = harness();
+    await launched(h, 'default');
+    await launched(h, 'other');
+    const first = enableModels(h.clients[0]!);
+    const second = enableModels(h.clients[1]!);
+    await h.registry.changeModel('default', 'unknown');
+    expect(first).not.toHaveBeenCalled();
+    await h.registry.changeModel('default', 'second:b');
+    expect(first).toHaveBeenCalledWith('session-1', 'second:b');
+    expect(second).not.toHaveBeenCalled();
+    expect(h.windows[0]!.tabs().at(-1)).toMatchObject({ busy: false, canChangeModel: true, models: { currentModelId: 'second:b' } });
+  });
+
+  it('waits for a switch before sending a prompt and prevents concurrent switches', async () => {
+    const h = harness();
+    await launched(h);
+    const change = enableModels(h.clients[0]!);
+    let finish!: () => void;
+    change.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const switching = h.registry.changeModel('default', 'second:b');
+    const prompt = h.registry.prompt('default', 'Hello');
+    expect(h.clients[0]!.prompts).toHaveLength(0);
+    await h.registry.changeModel('default', 'second:b');
+    expect(change).toHaveBeenCalledTimes(1);
+    finish();
+    await switching;
+    await flushMicrotasks();
+    expect(h.clients[0]!.prompts).toHaveLength(1);
+    await h.registry.changeModel('default', 'second:b');
+    expect(change).toHaveBeenCalledTimes(1);
+    h.clients[0]!.finishTurn();
+    await prompt;
+  });
+
+  it('shows a failed switch and restores the controls', async () => {
+    const h = harness();
+    await launched(h);
+    enableModels(h.clients[0]!).mockRejectedValue(new Error('Unavailable provider'));
+    await h.registry.changeModel('default', 'second:b');
+    expect(h.windows[0]!.openings().join('')).toContain('Unavailable provider');
+    expect(h.windows[0]!.tabs().at(-1)).toMatchObject({ busy: false, canChangeModel: true, models: { currentModelId: 'first:a' } });
   });
 });
