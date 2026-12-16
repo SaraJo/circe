@@ -41,7 +41,12 @@ describe('harness adapters', () => {
     expect(runtime.files.has('profiles/ford/circe-harness.json')).toBe(false);
   });
 
-  it.skipIf(process.platform === 'win32')('saves a choice per agent only after the executable check passes', async () => {
+  it('saves a supported choice per agent only after the executable check passes', async () => {
+    if (process.platform === 'win32') {
+      await expect(selectHarness(runtime, 'ford', 'freehand')).rejects.toThrow('native Windows');
+      expect(await readHarness(runtime, 'ford')).toBe('hermes');
+      return;
+    }
     vi.stubEnv('CIRCE_FREEHAND_BIN', join(home, 'missing'));
     await expect(selectHarness(runtime, 'ford', 'freehand')).rejects.toThrow('FreeHand is unavailable');
     expect(await readHarness(runtime, 'ford')).toBe('hermes');
