@@ -8,10 +8,10 @@ import type { HermesRuntime } from './hermes/runtime';
  * conversation itself.
  */
 export interface ProfileTileState {
-  /** Hermes session ids, in the same order as the visible tab strip. */
+  /** Backend session ids, in the same order as the visible tab strip. */
   tabs: string[];
   activeIndex: number;
-  /** First-prompt labels keyed by Hermes session id. */
+  /** First-prompt labels keyed by backend session id. */
   titles?: Record<string, string>;
   /**
    * Fields a later build wrote and this one doesn't understand — the design's
@@ -25,6 +25,7 @@ export interface ProfileTileState {
 
 export interface TileStateFile {
   version: 1;
+  /** Hermes retains profile-id keys; other harnesses use harnessStateKey(). */
   profiles: Record<string, ProfileTileState>;
   /** Unknown top-level fields survive the round trip, same as in a profile. */
   [key: string]: unknown;

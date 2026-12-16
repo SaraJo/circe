@@ -1,0 +1,268 @@
+From e7fe2d7028a428a1b02f09fdff35bc29ddd83a12 Mon Sep 17 00:00:00 2001
+From: Sara Chipps <sarajchipps@gmail.com>
+Date: Tue, 15 Dec 2026 21:36:21 -0500
+Subject: [PATCH] Expose session model selection over ACP
+
+---
+ docs/acp.md             | 10 ++++-
+ src/freehand/acp.py     | 41 +++++++++++++++++--
+ src/freehand/control.py |  6 ++-
+ tests/test_acp.py       | 89 ++++++++++++++++++++++++++++++++++++++++-
+ 4 files changed, 137 insertions(+), 9 deletions(-)
+
+diff --git a/docs/acp.md b/docs/acp.md
+index f52ff2e..669db3f 100644
+--- a/docs/acp.md
++++ b/docs/acp.md
+@@ -23,8 +23,12 @@ Set defaults through Freehand's normal configuration, or put per-process overrid
+ freehand --provider openai-chat --api-base http://localhost:8000/v1 --model local-model acp
+ ```
+ 
+-Overrides apply to new sessions, not to global defaults or the configuration of a loaded session. ACP model/mode
+-selectors are not exposed in this version. Clients launched outside a terminal may have a different `PATH` and
++Overrides apply to new sessions, not to global defaults or the configuration of a loaded session. `session/new`
++and `session/load` return model choices for the session's configured connection. Clients may send
++`session/set_model` with a returned `modelId` while the session is idle. The choice is saved for that session,
++retains its transcript and MCP bindings, and does not change other sessions or new-session defaults. Discovery
++failures leave the current model available; choosing a different provider connection is not exposed over ACP.
++Mode selectors are not exposed in this version. Clients launched outside a terminal may have a different `PATH` and
+ environment; use an absolute executable path and arrange for any required API-key environment variable to be
+ inherited. Do not put keys in command-line arguments.
+ 
+@@ -89,6 +93,8 @@ A host such as Chrome ACP or OpenBot can launch the same command and supply its
+   prompt resolves as `cancelled` after turn cleanup. A later prompt can continue the session.
+ - `session/load`: uses an exact Freehand session ID, replays saved messages and tools, and binds the client's current
+   MCP servers. The supplied `cwd` must match the saved working directory. History is replayed, not re-executed.
++- `session/set_model`: selects one of the models returned for the session's connection. Busy sessions and unknown
++  model IDs are rejected before modifying the session. The next prompt uses the selected model with existing history.
+ 
+ Text, resource links, embedded UTF-8 resources and supported images are accepted. Resource links are passed to the
+ model as references; the adapter does not fetch arbitrary URLs. Binary resources other than supported images and
+diff --git a/src/freehand/acp.py b/src/freehand/acp.py
+index e6412e4..abed9d3 100644
+--- a/src/freehand/acp.py
++++ b/src/freehand/acp.py
+@@ -17,7 +17,7 @@ import uuid
+ from pathlib import Path
+ from typing import Any, Callable
+ 
+-from freehand import __version__, acp_mcp, control, mcp, session
++from freehand import __version__, acp_mcp, control, mcp, session, ui
+ from freehand.runtime.agent import image_part
+ 
+ MAX_BYTES = 16 * 1024 * 1024
+@@ -96,8 +96,39 @@ class Conversation:
+         self.tool: str | None = None
+         self.output = ""
+         self.finished: threading.Thread | None = None
++        self.model_choices: dict[str, str] = {}
+         ctl.listeners.append(self.event)
+ 
++    def models(self) -> dict[str, Any]:
++        cfg = self.ctl.agent.cfg
++        current = str(cfg["model"])
++        try:
++            names = ui.offered_models(cfg)
++        except Exception:
++            # Discovery can fail independently of inference; opening a saved conversation must still work.
++            names = []
++        provider = str(cfg.get("provider") or "openai-responses")
++        names = [current, *names]
++        self.model_choices = {f"{provider}:{name}": name for name in names[:1000]
++                              if isinstance(name, str) and name and len(name) <= 1000
++                              and not any(ord(c) < 32 or ord(c) == 127 for c in name)}
++        return {"currentModelId": f"{provider}:{current}",
++                "availableModels": [{"modelId": key, "name": name} for key, name in self.model_choices.items()]}
++
++    def set_model(self, model_id: str) -> None:
++        with self.lock, self.ctl.lock:
++            if self.active or self.ctl.busy or self.ctl.locked_elsewhere():
++                raise RpcError(-32000, "Session is busy; switch models while it is idle.")
++            model = self.model_choices.get(model_id)
++            if model is None:
++                raise RpcError(-32602, "Model is not available for this session's connection.")
++            if model == self.ctl.agent.cfg.get("model"):
++                return
++            if session.credentials_problem(self.ctl.agent.cfg):
++                raise RpcError(-32000, "Authentication required. Run `freehand login` in a terminal first.")
++            # Use the normal transcript/API conversion, but keep this choice local to this conversation.
++            self.ctl.configure("model", model, persist_default=False)
++
+     def update(self, **update: Any) -> None:
+         self.write({"jsonrpc": "2.0", "method": "session/update",
+                     "params": {"sessionId": self.ctl.dir.name, "update": update}})
+@@ -299,13 +330,15 @@ class Server:
+             raise RpcError(-32600, "Initialize the connection first.")
+         if method in ("session/new", "session/load"):
+             return self.open(params, load=method == "session/load")
+-        if method not in ("session/prompt", "session/cancel"):
++        if method not in ("session/prompt", "session/cancel", "session/set_model"):
+             raise RpcError(-32601, "Method not found")
+         sid = string(params, "sessionId")
+         conv = self.sessions.get(sid)
+         if conv is None:
+             raise RpcError(-32602, "Unknown sessionId; create or load the session first.")
+-        if method == "session/cancel":
++        if method == "session/set_model":
++            conv.set_model(string(params, "modelId"))
++        elif method == "session/cancel":
+             conv.cancel()
+         else:
+             conv.prompt(rid, params.get("prompt"), self.finish)
+@@ -361,7 +394,7 @@ class Server:
+                 ctl.suggestions.cancel()
+             broker.close()
+             raise
+-        return {} if load else {"sessionId": directory.name}
++        return {**({} if load else {"sessionId": directory.name}), "models": conv.models()}
+ 
+     def close(self) -> None:
+         for conv in self.sessions.values():
+diff --git a/src/freehand/control.py b/src/freehand/control.py
+index 161d541..a533f45 100644
+--- a/src/freehand/control.py
++++ b/src/freehand/control.py
+@@ -1085,7 +1085,7 @@ class Controller:
+         return {"items": rows, "tokens": tokens, "window": self.agent.cfg.get("context_window"),
+                 "path": str(self.dir / "transcript.json")}
+ 
+-    def configure(self, key: str, value: Any) -> None:
++    def configure(self, key: str, value: Any, *, persist_default: bool = True) -> None:
+         """The model or the reasoning effort of this session (and, like /model, of new ones). Chosen while the model
+         works, it is set when the turn is over: a turn does not change model halfway."""
+         if key == "reasoning_effort":
+@@ -1107,6 +1107,8 @@ class Controller:
+             raise ControlError(f"{key} cannot be set here.")
+         with self.lock:
+             if self.busy:
++                if not persist_default:
++                    raise ControlError("This waits until the model is done.")
+                 self.pending[key] = value
+                 return
+         self.suggestions.cancel()
+@@ -1128,6 +1130,8 @@ class Controller:
+         if key == "progress_updates":
+             self.agent.load_prompt()
+         self.mine()                                  # a switch of API is journaled
++        if not persist_default:
++            return
+         if key in ("model", "reasoning_effort"):
+             session.save_session_setting(self.agent.cfg, key, value)
+         else:
+diff --git a/tests/test_acp.py b/tests/test_acp.py
+index 7f71b24..9085215 100644
+--- a/tests/test_acp.py
++++ b/tests/test_acp.py
+@@ -12,7 +12,7 @@ import time
+ import pytest
+ 
+ from fakes import FakeResponses, call, say
+-from freehand import session
++from freehand import connections, session
+ 
+ 
+ class Peer:
+@@ -110,6 +110,90 @@ def updates(peer, kind):
+             and m["params"]["update"]["sessionUpdate"] == kind]
+ 
+ 
++def configure_models(srv):
++    configure(srv)
++    data = connections.materialize(session.read_settings())
++    data["connections"][data["active_connection"]]["models"] = ["offline", "offline-next"]
++    session.write_settings(data)
++
++
++def test_switch_model_keeps_history_and_survives_reload(peers, tmp_path):
++    srv = FakeResponses([[say("The answer was blue")], [say("Still blue")], [say("Resumed blue")]])
++    configure_models(srv)
++    try:
++        peer = peers()
++        peer.initialize()
++        opened = peer.request("session/new", {"cwd": str(tmp_path), "mcpServers": []})
++        sid = opened["sessionId"]
++        before = "openai-responses:offline"
++        after = "openai-responses:offline-next"
++        assert opened["models"]["currentModelId"] == before
++        assert {m["modelId"] for m in opened["models"]["availableModels"]} == {before, after}
++        peer.request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": "Remember blue"}]})
++        assert peer.request("session/set_model", {"sessionId": sid, "modelId": after}) == {}
++        assert session.read_settings()["model"] == "offline"
++        other = peer.request("session/new", {"cwd": str(tmp_path), "mcpServers": []})
++        assert other["models"]["currentModelId"] == before
++        peer.request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": "What color?"}]})
++        assert [r["model"] for r in srv.requests] == ["offline", "offline-next"]
++        assert "Remember blue" in json.dumps(srv.requests[1]["input"])
++        assert "The answer was blue" in json.dumps(srv.requests[1]["input"])
++        peer.close()
++        resumed = peers()
++        resumed.initialize()
++        loaded = resumed.request("session/load", {"sessionId": sid, "cwd": str(tmp_path), "mcpServers": []})
++        assert loaded["models"]["currentModelId"] == after
++        resumed.request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": "Continue"}]})
++        assert srv.requests[2]["model"] == "offline-next"
++        assert "Remember blue" in json.dumps(srv.requests[2]["input"])
++    finally:
++        srv.close()
++
++
++def test_switch_model_rejects_busy_unknown_and_missing_sessions(peers, tmp_path):
++    gate = threading.Event()
++
++    def reply(_body):
++        gate.wait(10)
++        return [say("Done")]
++
++    srv = FakeResponses([reply])
++    configure_models(srv)
++    try:
++        peer = peers()
++        peer.initialize()
++        sid = peer.new(tmp_path)
++        for params in ({"sessionId": "missing", "modelId": "openai-responses:offline-next"},
++                       {"sessionId": sid, "modelId": "openai-responses:unknown"},
++                       {"sessionId": sid, "modelId": "anthropic:offline-next"},
++                       {"sessionId": sid, "modelId": ""}):
++            assert peer.response(peer.send("session/set_model", params))["error"]["code"] == -32602
++        prompt = peer.prompt(sid, "Hold this turn")
++        busy = peer.response(peer.send("session/set_model", {
++            "sessionId": sid, "modelId": "openai-responses:offline-next"}))
++        assert busy["error"]["code"] == -32000
++        gate.set()
++        assert peer.response(prompt)["result"]["stopReason"] == "end_turn"
++        cfg = json.loads((session.sessions_dir() / sid / "config.json").read_text())
++        assert cfg["model"] == "offline"
++    finally:
++        gate.set()
++        srv.close()
++
++
++def test_model_discovery_failure_does_not_block_session(peers, tmp_path):
++    srv = FakeResponses([])  # No model-list endpoint: inference can still use the configured model.
++    configure(srv)
++    try:
++        peer = peers()
++        peer.initialize()
++        opened = peer.request("session/new", {"cwd": str(tmp_path), "mcpServers": []})
++        assert opened["models"] == {"currentModelId": "openai-responses:offline", "availableModels": [
++            {"modelId": "openai-responses:offline", "name": "offline"}]}
++    finally:
++        srv.close()
++
++
+ def test_initialize_validation_and_stdout(peers, tmp_path):
+     peer = peers()
+     early = peer.response(peer.send("session/new", {"cwd": str(tmp_path), "mcpServers": []}))
+@@ -274,7 +358,8 @@ def test_load_replays_a_history_longer_than_the_output_queue(peers, tmp_path):
+             f.write(json.dumps({"kind": "assistant", "text": f"answer {n}"}) + "\n")
+     resumed = peers()
+     resumed.initialize()
+-    assert resumed.request("session/load", {"sessionId": sid, "cwd": str(tmp_path), "mcpServers": []}) == {}
++    loaded = resumed.request("session/load", {"sessionId": sid, "cwd": str(tmp_path), "mcpServers": []})
++    assert loaded["models"]["currentModelId"]
+     asked = [u["content"]["text"] for u in updates(resumed, "user_message_chunk")]
+     answered = [u["content"]["text"] for u in updates(resumed, "agent_message_chunk")]
+     assert asked == [f"question {n}" for n in range(turns)]
+-- 
+2.39.5 (Apple Git-154)
+

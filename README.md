@@ -94,10 +94,41 @@ earlier conversations or Hermes's separate memory. See the
 
 ## Powered by Hermes
 
-Hermes supplies the models, tools, and integrations; Circe gives that crew a
-visible home on your desktop. What your agents can do depends on your Hermes
-setup. Runtime installation, provider authentication, profile creation, and
-conversations all go through the `hermes` binary.
+Hermes supplies the default models, tools, and integrations; Circe gives that
+crew a visible home on your desktop. Hermes manages its own installation,
+provider authentication, profiles, and conversations through the `hermes`
+binary. Individual tiles can also use FreeHand for conversations, as described
+below.
+
+### Experimental harness choice
+
+Each agent tile can run conversations through **Hermes** or
+[FreeHand](https://github.com/microsoft/FreeHand). Click the harness name beneath
+the agent's model to choose. Different tiles can use different harnesses at the
+same time. Switching is available when the agent is idle; each harness retains
+its own conversation tabs, so switching back restores that harness's work.
+
+Hermes remains required for onboarding, agent profiles, avatar generation, and
+Telegram integration. FreeHand uses the agent's existing persona and Circe's
+personal memory and history tools. It receives the persona on the first prompt
+after creating or loading a conversation; Hermes conversation history and
+Hermes-specific memory are not imported. FreeHand uses its own model settings
+and credentials. Switching models in Circe requires the
+[FreeHand ACP model-selection patch](docs/FREEHAND_MODEL_SWITCHING.md); published
+FreeHand 0.1.5 does not expose model choices over ACP. With the patch, the tile's
+model picker changes the active conversation's model within its configured
+connection, preserving history. Choosing another provider connection is not
+supported by the patch.
+
+To try FreeHand on macOS or Linux, install it following its project instructions
+and run `freehand login` in a terminal. Circe looks for `~/.local/bin/freehand`;
+set `CIRCE_FREEHAND_BIN=/absolute/path/to/freehand` before launching Circe for
+another location. `FREEHAND_HOME`, when set, selects FreeHand's configuration and
+credentials. Native Windows tiles currently support Hermes only.
+
+**FreeHand executes commands without tool approval prompts or a sandbox.** The
+tile displays **FreeHand · no approvals** while it is selected. Circe's Hermes
+approval cards do not protect FreeHand commands.
 
 Onboarding can update selected agents' names and personas and install Circe's
 orchestrator resources. You choose which identities to accept. See

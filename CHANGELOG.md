@@ -15,6 +15,14 @@ builds from [GitHub Releases](https://github.com/SaraJo/circe/releases).
 
 ### Added
 
+- Change the provider and model for the active chat from each tile’s header.
+  FreeHand model switching requires the included optional ACP adapter patch and
+  supports models within the conversation's configured connection.
+
+- Choose Hermes or experimental FreeHand per agent from the tile header. Run
+  both harnesses side by side, with separate conversation tabs and shared Circe
+  identity and memory. FreeHand requires its own installation and login on macOS
+  or Linux and runs commands without tool approval prompts.
 - Optional personal-fact capture from new Telegram direct messages in local
   Hermes history, with restart catch-up, source labels, and capture status in
   Memory. Existing history, groups, bot replies, and scheduled jobs are excluded.

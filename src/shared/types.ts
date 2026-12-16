@@ -72,12 +72,16 @@ export interface HermesProfile {
 
 /** Renderer-facing conversation tabs for one agent tile. */
 export interface TileTabsView {
+  models?: import('./models').SessionModels | null;
+  canChangeModel?: boolean;
+  harness?: import('./harness').HarnessId;
+  canChangeHarness?: boolean;
   /** Auto-approval for the active conversation’s current task only. */
   yolo?: boolean;
-  /** Active conversation model reported by Hermes, or null when unavailable. */
+  /** Active conversation model reported by the selected harness, or null when unavailable. */
   model?: string | null;
   titles?: string[];
-  /** Hermes session ids never cross the preload boundary; only their count and display titles do. */
+  /** Backend session ids never cross the preload boundary; only their count and display titles do. */
   count: number;
   activeIndex: number;
   /** True while a turn, replay, or permission decision makes switching unsafe. */

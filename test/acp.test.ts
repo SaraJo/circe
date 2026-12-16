@@ -784,3 +784,41 @@ describe('follow-up interruption', () => {
     await Promise.all([first, other, followup]);
   });
 });
+
+
+describe('model switching', () => {
+  const models = {
+    currentModelId: 'openrouter:vendor/first',
+    availableModels: [
+      { modelId: 'openrouter:vendor/first', name: 'First' },
+      { modelId: 'custom:local:second', name: 'Second' },
+    ],
+  };
+
+  it('retains provider-qualified ids and changes only the requested session', async () => {
+    const c = running(new AcpClient({ profileId: 'test', onUpdate: () => {}, onExit: () => {} }));
+    let next = 0;
+    const request = vi.spyOn(c as unknown as WithRequest, 'request').mockImplementation(async (method) =>
+      method === 'session/new' ? { sessionId: String(++next), models } : {});
+    await c.newSession();
+    await c.newSession();
+    expect(c.modelsForSession('1')?.availableModels[1]).toMatchObject({ provider: 'custom:local' });
+    await c.setSessionModel('1', 'custom:local:second');
+    expect(request).toHaveBeenLastCalledWith('session/set_model', { sessionId: '1', modelId: 'custom:local:second' }, 30_000);
+    expect(c.modelForSession('1')).toBe('Second');
+    expect(c.modelsForSession('2')?.currentModelId).toBe(models.currentModelId);
+  });
+
+  it('preserves the current model after a failed switch and rejects unknown choices', async () => {
+    const c = running(new AcpClient({ profileId: 'test', onUpdate: () => {}, onExit: () => {} }));
+    const request = vi.spyOn(c as unknown as WithRequest, 'request').mockResolvedValue({ sessionId: '1', models });
+    await c.newSession();
+    request.mockRejectedValue(new Error('Provider unavailable'));
+    await expect(c.setSessionModel('1', 'custom:local:second')).rejects.toThrow('Provider unavailable');
+    expect(c.modelsForSession('1')?.currentModelId).toBe(models.currentModelId);
+    expect(c.modelForSession('1')).toBe('First');
+    request.mockClear();
+    await expect(c.setSessionModel('1', 'unknown')).rejects.toThrow('not available');
+    expect(request).not.toHaveBeenCalled();
+  });
+});

@@ -16,7 +16,28 @@
       <!-- No close button of our own: the window carries macOS's real
            close/minimise/zoom at the top left (`titleBarStyle: 'hiddenInset'`),
            and the card's top padding is the room they sit in. -->
-      <header id="bar"><button id="face" class="avatar" type="button" title="Replace avatar" aria-label="Replace avatar"></button><div class="agent-identity"><span id="who"></span><span id="model" title="Waiting for Hermes to report the conversation model">Connecting…</span></div></header>
+      <header id="bar">
+        <button id="face" class="avatar" type="button" title="Replace avatar" aria-label="Replace avatar"></button>
+        <div class="agent-identity">
+          <span id="who"></span>
+          <button id="model-picker" type="button" popovertarget="model-settings" aria-controls="model-settings" aria-expanded="false" title="Conversation settings">
+            <span id="model-summary">Connecting…</span>
+            <svg width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+          </button>
+        </div>
+      </header>
+      <div id="model-settings" popover="auto" role="dialog" aria-labelledby="model-settings-title">
+        <div class="model-settings-heading"><span id="model-settings-title">Conversation settings</span><span class="settings-scope">This chat</span></div>
+        <div class="model-controls">
+          <label for="provider">Provider<select id="provider" disabled><option>Connecting…</option></select></label>
+          <label for="model">Model<select id="model" disabled><option>Connecting…</option></select></label>
+        </div>
+        <div class="model-settings-footer"><p id="model-status" role="status" aria-live="polite">Changes apply to this conversation.</p><button id="apply-model" type="button" disabled>Apply changes</button></div>
+        <div class="harness-setting">
+          <div><span class="setting-label">Harness</span><span class="setting-caption">Runs this agent</span></div>
+          <button id="harness" type="button" title="Choose this agent’s harness" disabled>Hermes</button>
+        </div>
+      </div>
       <div id="orchestrator-help" hidden>
         <button
           id="orchestrator-help-trigger"

@@ -1,8 +1,11 @@
+import { parseSessionModels, type SessionModels } from '../shared/models';
 import type { ImageAttachment } from '../shared/prompt';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { homedir } from 'node:os';
 import { hermesPaths } from './hermes/runtime';
 import type { ContextMcpServer } from './memory/contextServer';
+import { harnessLabel, withAgentInstructions, type HarnessId } from '../shared/harness';
+import type { HarnessLaunch } from './harness';
 
 export interface AcpUpdate {
   /**
@@ -49,6 +52,7 @@ export function optionIdFor(
 
 export interface AcpOptions {
   profileId: string;
+  resolveLaunch?(): Promise<HarnessLaunch>;
   mcpServers?: ContextMcpServer[];
   cwd?: string;
   /**
@@ -102,6 +106,10 @@ export function sessionModelName(response: unknown): string | null {
 }
 
 export class AcpClient {
+  harness: HarnessId = 'hermes';
+  private launch: HarnessLaunch | null = null;
+  private lifecycle = 0;
+  private readonly needsInstructions = new Set<string>();
   private contextToolsRejected = false;
   private readonly promptRuns = new Map<string, {
     blocks: Array<Record<string, string>>;
@@ -112,6 +120,7 @@ export class AcpClient {
   private child: ChildProcess | null = null;
   private buffer = '';
   private readonly sessionModels = new Map<string, string | null>();
+  private readonly modelChoices = new Map<string, SessionModels>();
   private nextId = 1;
   private pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>();
   private loadSessionSupported = false;
@@ -128,7 +137,7 @@ export class AcpClient {
    * `session/new` and `session/load` are three chances for them to drift apart.
    */
   private get cwd(): string {
-    return this.opts.cwd ?? homedir();
+    return this.launch?.cwd ?? this.opts.cwd ?? homedir();
   }
 
   /**
@@ -164,16 +173,24 @@ export class AcpClient {
   }
 
   private async doStart(): Promise<void> {
+    const lifecycle = this.lifecycle;
     const { bin, home } = hermesPaths();
+    const launch = this.opts.resolveLaunch ? await this.opts.resolveLaunch() : {
+      id: 'hermes' as const, bin, args: ['-p', this.opts.profileId, 'acp', '--accept-hooks'],
+      env: { ...process.env, HERMES_HOME: home, HERMES_ACCEPT_HOOKS: '1' },
+    };
+    if (lifecycle !== this.lifecycle) throw new Error('ACP launch was cancelled');
+    this.launch = launch;
+    this.harness = launch.id;
     // Captured locally so the `exit` closure below can tell whether it belongs
     // to the child that's still current by the time it fires. `kill()` is
     // asynchronous, so a superseded child's `exit` can arrive after a restart
     // has already assigned `this.child` to a new process — without this check
     // it would reject the new child's in-flight requests and report a false
     // `onExit` for a session that's actually running fine.
-    const child = spawn(bin, ['-p', this.opts.profileId, 'acp', '--accept-hooks'], {
+    const child = spawn(launch.bin, launch.args, {
       cwd: this.cwd,
-      env: { ...process.env, HERMES_HOME: home, HERMES_ACCEPT_HOOKS: '1' },
+      env: launch.env,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -186,7 +203,7 @@ export class AcpClient {
       this.child = null;
       this.promptRuns.clear();
       for (const pending of this.pending.values()) {
-        pending.reject(new Error(`hermes acp connection failed (${error.message})`));
+        pending.reject(new Error(`${this.harness} acp connection failed (${error.message})`));
       }
       this.pending.clear();
       child.kill();
@@ -207,7 +224,7 @@ export class AcpClient {
       // exists to prevent, reached without anyone ever calling `stop()`.
       this.child = null;
       this.promptRuns.clear();
-      for (const p of this.pending.values()) p.reject(new Error(`hermes acp exited (${code})`));
+      for (const p of this.pending.values()) p.reject(new Error(`${this.harness} acp exited (${code})`));
       this.pending.clear();
       this.opts.onExit(code);
     });
@@ -305,6 +322,27 @@ export class AcpClient {
     return this.child ? this.sessionModels.get(sessionId) ?? null : null;
   }
 
+  modelsForSession(sessionId: string): SessionModels | null {
+    return this.child ? this.modelChoices.get(sessionId) ?? null : null;
+  }
+
+  private rememberModels(sessionId: string, response: unknown): void {
+    this.sessionModels.set(sessionId, sessionModelName(response));
+    const models = parseSessionModels(response);
+    if (models) this.modelChoices.set(sessionId, models);
+    else this.modelChoices.delete(sessionId);
+  }
+
+  async setSessionModel(sessionId: string, modelId: string): Promise<void> {
+    this.assertRunning();
+    const models = this.modelChoices.get(sessionId);
+    const choice = models?.availableModels.find((entry) => entry.id === modelId);
+    if (!choice || !models) throw new Error('This model is not available for this conversation.');
+    await this.request('session/set_model', { sessionId, modelId }, HANDSHAKE_TIMEOUT_MS);
+    this.modelChoices.set(sessionId, { ...models, currentModelId: modelId });
+    this.sessionModels.set(sessionId, choice.name);
+  }
+
   async newSession(): Promise<string> {
     this.assertRunning();
     const started = performance.now();
@@ -313,7 +351,8 @@ export class AcpClient {
         'session/new',
         { cwd: this.cwd },
       )) as { sessionId: string };
-      this.sessionModels.set(session.sessionId, sessionModelName(session));
+      this.rememberModels(session.sessionId, session);
+      if (this.launch?.instructions) this.needsInstructions.add(session.sessionId);
       return session.sessionId;
     } finally {
       console.info(`[acp:${this.opts.profileId}] session/new settled after ${Math.round(performance.now() - started)}ms`);
@@ -346,10 +385,12 @@ export class AcpClient {
         'session/load',
         { cwd: this.cwd, sessionId },
       );
-      this.sessionModels.set(sessionId, sessionModelName(result));
+      this.rememberModels(sessionId, result);
+      if (this.launch?.instructions) this.needsInstructions.add(sessionId);
       return true;
     } catch (err) {
       this.sessionModels.delete(sessionId);
+      this.modelChoices.delete(sessionId);
       console.warn(`Could not resume ACP session ${sessionId}; starting a new one.`, err);
       return false;
     }
@@ -362,7 +403,7 @@ export class AcpClient {
       if (!servers.length || !(error instanceof Error) || !/mcp|invalid.*param|unsupported/i.test(error.message)) throw error;
       this.contextToolsRejected = true;
       // Validation errors can echo headers, so never log their payload or token.
-      console.warn('This Hermes version declined Circe context tools. Continuing without agent source tools.');
+      console.warn(`This ${harnessLabel(this.harness)} version declined Circe context tools. Continuing without agent source tools.`);
       return this.request(method, { ...params, mcpServers: [] }, HANDSHAKE_TIMEOUT_MS);
     }
   }
@@ -375,8 +416,8 @@ export class AcpClient {
   // above still rejects every pending request, prompt included.
   async prompt(sessionId: string, text: string, images: ImageAttachment[] = []): Promise<void> {
     this.assertRunning();
-    if (images.length && !this.imagePromptSupported) throw new Error('This Hermes agent does not support image attachments. Update Hermes or use an agent with image support.');
-    const blocks = [...(text ? [{ type: 'text', text }] : []), ...images.map(({ data, mimeType }) => ({ type: 'image', data, mimeType }))];
+    if (images.length && !this.imagePromptSupported) throw new Error(`This ${harnessLabel(this.harness)} agent does not support image attachments. Use an agent with image support.`);
+    const blocks: Array<Record<string, string>> = [...(text ? [{ type: 'text', text }] : []), ...images.map(({ data, mimeType }) => ({ type: 'image', data, mimeType }))];
     const existing = this.promptRuns.get(sessionId);
     if (existing) {
       existing.permissionEpoch = {};
@@ -400,8 +441,14 @@ export class AcpClient {
           if (this.child !== child) throw new Error('ACP connection changed during interruption');
           this.assertRunning();
           const prompt = run.blocks.splice(0);
+          if (this.needsInstructions.has(sessionId) && this.launch?.instructions) {
+            const firstText = prompt.find((block) => block.type === 'text');
+            if (firstText) firstText.text = withAgentInstructions(firstText.text ?? '', this.launch.instructions);
+            else prompt.unshift({ type: 'text', text: withAgentInstructions('', this.launch.instructions) });
+          }
           run.interrupting = false;
           await this.request('session/prompt', { sessionId, prompt });
+          if (!run.interrupting) this.needsInstructions.delete(sessionId);
         } while (run.blocks.length);
       } finally {
         if (this.promptRuns.get(sessionId) === run) this.promptRuns.delete(sessionId);
@@ -425,6 +472,8 @@ export class AcpClient {
   // child's first stdout chunk. `nextId` is left alone: monotonic ids across
   // restarts are harmless and avoid any chance of id reuse.
   stop(): void {
+    this.lifecycle++;
+    this.needsInstructions.clear();
     this.child?.kill();
     this.child = null;
     this.promptRuns.clear();
@@ -434,6 +483,7 @@ export class AcpClient {
     this.listSessionsSupported = false;
     this.buffer = '';
     this.sessionModels.clear();
+    this.modelChoices.clear();
     for (const p of this.pending.values()) p.reject(new Error('ACP client stopped'));
     this.pending.clear();
   }
@@ -544,7 +594,7 @@ export class AcpClient {
       if (timeoutMs !== undefined) {
         timer = setTimeout(() => {
           this.pending.delete(id);
-          reject(new Error(`hermes acp handshake timed out waiting for ${method}`));
+          reject(new Error(`${this.harness} acp handshake timed out waiting for ${method}`));
         }, timeoutMs);
       }
       this.pending.set(id, {

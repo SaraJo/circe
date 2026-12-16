@@ -1,5 +1,7 @@
+import { createModelPicker } from './modelPicker';
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, isFileAttachment, isImageAttachment, isTilePrompt, type FileAttachment, type ImageAttachment, type TilePrompt } from '../../shared/prompt';
 import type { Character, TileTabsView } from '../../shared/types';
+import { harnessLabel, isHarnessId } from '../../shared/harness';
 import { originalUserMessage } from '../../shared/memoryPrompt';
 import { contextReceiptPanel } from '../contextView';
 import type { ContextReceipt } from '../../shared/context';
@@ -30,7 +32,9 @@ interface TileApi {
   onTabs(cb: (tabs: unknown) => void): void;
   send(text: TilePrompt): void;
   filePath(file: File): string;
+  changeModel(modelId: string): void;
   newTab(): void;
+  chooseHarness(): void;
   switchTab(index: number): void;
   clearTab(): void;
   rollover(): void;
@@ -74,7 +78,12 @@ const isOrchestrator = params.get('orchestrator') === 'true';
 const log = document.getElementById('log')!;
 const permissions = document.getElementById('permissions')!;
 const input = document.getElementById('input') as HTMLTextAreaElement;
-const modelLabel = document.getElementById('model')!;
+const renderModels = createModelPicker((modelId) => circe.changeModel(modelId));
+const harnessButton = document.getElementById('harness') as HTMLButtonElement;
+harnessButton.addEventListener('click', () => {
+  document.getElementById('model-settings')!.hidePopover();
+  circe.chooseHarness();
+});
 const face = document.getElementById('face') as HTMLButtonElement;
 const tabs = document.getElementById('tabs')!;
 const tabList = document.getElementById('tab-list')!;
@@ -167,6 +176,8 @@ function asTabsView(value: unknown): TileTabsView | null {
   if (view.canSwitch !== undefined && typeof view.canSwitch !== 'boolean') return null;
   if (view.canClose !== undefined && typeof view.canClose !== 'boolean') return null;
   if (view.model != null && typeof view.model !== 'string') return null;
+  if (view.harness !== undefined && !isHarnessId(view.harness)) return null;
+  if (view.canChangeHarness !== undefined && typeof view.canChangeHarness !== 'boolean') return null;
   return view as TileTabsView;
 }
 
@@ -201,10 +212,14 @@ function renderTabs(view: TileTabsView): void {
     tabsView.activeIndex !== view.activeIndex || tabsView.count !== view.count;
   const scrollLeft = tabList.scrollLeft;
   tabsView = view;
-  modelLabel.textContent = view.model || 'Unavailable';
-  modelLabel.title = view.model
-    ? `Conversation model reported by Hermes: ${view.model}`
-    : 'Hermes has not reported a model for this conversation.';
+  renderModels(view);
+  const harness = view.harness ?? 'hermes';
+  const label = harnessLabel(harness);
+  harnessButton.textContent = harness === 'freehand' ? 'FreeHand · no approvals' : label;
+  harnessButton.disabled = !view.canChangeHarness;
+  harnessButton.title = harness === 'freehand'
+    ? 'FreeHand runs commands without approval prompts. Click to change harness.'
+    : 'Choose this agent’s harness';
   tabs.hidden = !view.supported;
   if (!view.supported) return;
   tabList.replaceChildren();
