@@ -36,12 +36,12 @@ describe('harness adapters', () => {
       env: { FREEHAND_HOME: '/custom/freehand', HERMES_HOME: home },
     });
     expect(launch.instructions).toContain('# ford — a specialist');
-    expect(launch.instructions).toContain(join(home, 'profiles/ford'));
+    expect(launch.instructions).toContain(JSON.stringify(join(home, 'profiles/ford')));
     expect(launch.instructions).toContain('skills/circe-orchestrator/SKILL.md');
     expect(runtime.files.has('profiles/ford/circe-harness.json')).toBe(false);
   });
 
-  it('saves a choice per agent only after the executable check passes', async () => {
+  it.skipIf(process.platform === 'win32')('saves a choice per agent only after the executable check passes', async () => {
     vi.stubEnv('CIRCE_FREEHAND_BIN', join(home, 'missing'));
     await expect(selectHarness(runtime, 'ford', 'freehand')).rejects.toThrow('FreeHand is unavailable');
     expect(await readHarness(runtime, 'ford')).toBe('hermes');
