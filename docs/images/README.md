@@ -18,3 +18,10 @@ in use. Documentation artwork is separate from runtime avatar sourcing.
 desktop and tile screenshots, a poster frame from the demo recording, and app
 icon, favicon, and social-preview treatments. These are documentation assets,
 not bundled runtime character portraits.
+
+`cron-inspector.png` is a screenshot generated on 2026-12-22 by
+`scripts/cron-smoke.mjs` using an isolated, credential-free Hermes home, a
+synthetic Clockwork persona rendered as an initial, and synthetic schedule
+data. It contains no real agent conversations, personal facts, or character
+artwork. The owner requested safe screenshots for the Cron inspector PR; this
+image is documentation only and is not packaged in the app.

@@ -46,7 +46,7 @@ Files: src/renderer/tile/cron.ts, main.ts, index.html, tile.css; offline smoke s
 - [x] Run full suite, typecheck, production build, offline smoke and macOS packaging.
 - [x] Verify original checkout snapshot, review final diff, commit and push feature branch.
 - [ ] Open PR with current validation evidence, inspect CI/review and resolve scoped failures; do not merge.
-- [ ] Link Steven item 2 if it is the intended item, otherwise report this dispatch for linking.
+- [x] Link Steven item 2 if it is the intended item, otherwise report this dispatch for linking.
 
 ## Execution evidence
 
@@ -60,3 +60,5 @@ Files: src/renderer/tile/cron.ts, main.ts, index.html, tile.css; offline smoke s
 - Unsigned Apple Silicon DMG packaging passed; ASAR inspection confirms Cron IPC/renderer are bundled and the Playwright development dependency is excluded.
 - Source preservation check passed: original HEAD, complete dirty status and SHA-256 of all 12 backed-up files are unchanged.
 - Steven item 2 already contains dispatch ctx_724fabbe91a5; add the PR link to that item after creation.
+- Item linking was refused by the CLI because only Steven's own bot chat can write items; coordinator was given `pr:SaraJo/circe#9` and dispatch `ctx_724fabbe91a5` for item 2.
+- Windows CI caught the new screenshot missing from the explicit image allowlist. Reproduced locally after the image was present in docs; added the specific synthetic screenshot with its provenance (no wildcard exemption or relaxed policy). The initial full local suite preceded the final screenshot copy.
