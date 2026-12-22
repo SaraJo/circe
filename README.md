@@ -102,6 +102,9 @@ below.
 
 ### Experimental harness choice
 
+Available in current source builds only; not included in the published 0.2.12
+installers. See [Running from source](#running-from-source) to try it.
+
 Each agent tile can run conversations through **Hermes** or
 [FreeHand](https://github.com/microsoft/FreeHand). Click the harness name beneath
 the agent's model to choose. Different tiles can use different harnesses at the
@@ -160,6 +163,11 @@ Prerequisites:
 - Node.js 20 or newer and npm
 - Hermes installed and a model provider configured
 
+Fully quit any running Circe instance before starting a source build (on macOS,
+use **Circe → Quit Circe** or **Cmd-Q**). Circe allows only one running instance;
+a second launch can activate the existing app instead of starting your source
+build.
+
 Clone the repository, install the locked dependencies, and start Electron:
 
 ```bash
@@ -173,21 +181,32 @@ npm run dev
 
 On macOS, Circe defaults to `~/.local/bin/hermes` and `~/.hermes`.
 For Windows defaults and overrides, see [Windows paths](docs/WINDOWS.md#paths).
-On macOS, override either location when needed:
+On macOS, override either location when needed. Circe uses this executable path
+directly; it does not search `PATH` for Hermes:
 
 ```bash
 CIRCE_HERMES_BIN=/path/to/hermes HERMES_HOME=/path/to/hermes-home npm run dev
 ```
 
 Running against the default Hermes home can change profiles when onboarding is
-accepted. To exercise onboarding without touching the real Hermes home, point
-Circe at a temporary one while continuing to use the installed Hermes binary:
+accepted. To exercise onboarding with a separate Hermes home on macOS, create a
+temporary one and configure its model provider before starting Circe. The empty
+home does not inherit configuration from your regular Hermes home. This example
+uses `CIRCE_HERMES_BIN` when set, or the default installed executable, for both
+provider setup and Circe:
 
 ```bash
+CIRCE_TEST_HERMES_BIN="${CIRCE_HERMES_BIN:-$HOME/.local/bin/hermes}"
 CIRCE_TEST_HOME="$(mktemp -d)/hermes"
 mkdir -p "$CIRCE_TEST_HOME"
-HERMES_HOME="$CIRCE_TEST_HOME" npm run dev
+HERMES_HOME="$CIRCE_TEST_HOME" "$CIRCE_TEST_HERMES_BIN" setup
+CIRCE_HERMES_BIN="$CIRCE_TEST_HERMES_BIN" HERMES_HOME="$CIRCE_TEST_HOME" npm run dev
 ```
+
+Complete the provider setup before launching the app. If you change
+`CIRCE_HERMES_BIN`, `HERMES_HOME`, `CIRCE_FREEHAND_BIN`, or `FREEHAND_HOME`, fully
+quit Circe and relaunch it from the terminal with the new values. An existing
+instance keeps its original environment.
 
 Stop the development app with Control-C in the terminal that launched it.
 
