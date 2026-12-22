@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('circe', {
   filePath: (file: File) => webUtils.getPathForFile(file),
   changeModel: (modelId: string) => ipcRenderer.send('tile:change-model', modelId),
   newTab: () => ipcRenderer.send('tile:new-tab'),
+  cronJobs: () => ipcRenderer.invoke('tile:cron'),
   chooseHarness: () => ipcRenderer.send('tile:choose-harness'),
   switchTab: (index: number) => ipcRenderer.send('tile:switch-tab', index),
   clearTab: () => ipcRenderer.send('tile:clear-tab'),
