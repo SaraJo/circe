@@ -15,6 +15,9 @@ builds from [GitHub Releases](https://github.com/SaraJo/circe/releases).
 
 ### Added
 
+- Hermes agent tiles have a read-only **Cron jobs** tab showing schedules, task
+  instructions, latest outcomes, failure details, and overdue jobs.
+
 - Change the provider and model for the active chat from each tile’s header.
   FreeHand model switching requires the included optional ACP adapter patch and
   supports models within the conversation's configured connection.

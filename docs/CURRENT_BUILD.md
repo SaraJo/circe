@@ -90,6 +90,11 @@ for new conversations captured while memory is enabled.
   closing, and clearing existing tabs still wait for outstanding turns to finish.
   Approval cards name their conversation and remain visible across tab creation.
 - Shows friendly tool labels instead of raw tool-call identifiers.
+- Opens a read-only **Cron jobs** tab from the clock button on Hermes tiles.
+  Reads that profile's Hermes cron store, showing schedules, last and next runs,
+  latest outcomes, failure streaks, and recorded run or delivery errors.
+  Overdue active jobs and failures appear first. Refreshes every 30 seconds
+  while visible, or on demand, without changing the agent's conversation.
 - Presents an inline permission card when Hermes asks for approval.
 - Supports allow-once, allow-for-session, and deny; it never selects permanent
   approval options. Missing UI, malformed requests, timeout, and window close
