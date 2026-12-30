@@ -101,15 +101,33 @@ memory context are excluded. Images are not submitted to the memory models.
 Capture runs in the background and is best effort: closing the app can discard
 unfinished extraction. Saved database changes are atomically replaced on disk.
 
-The extraction prompt asks for explicit, durable personal statements and
-excludes quotations, hypothetical examples, task requests, guesses, and secrets.
-Each proposed fact must contain an exact supporting quote from the user message.
-This validates provenance, not logical entailment: a local model can still
-misinterpret a statement. Review matters, and memory cannot eliminate every
-model error or form of drift.
+Capture first removes recognized Circe context/persona envelopes. Telegram
+capture also removes Hermes's gateway-origin JSON and destination guidance;
+malformed known envelopes are skipped rather than used as personal evidence.
+Original task source messages are unchanged.
+
+The extraction prompt asks for explicit personal statements and excludes
+quotations, hypothetical examples, task requests, guesses, and secrets. Existing
+attribute keys can guide a correction, but existing fact values are not supplied
+to extraction. Every candidate must cite an exact quote offered from the current
+user message. A separate request per candidate to the local extraction model
+checks whether that quote establishes the entire claim in its current-message
+context, including subject, attribute key, values, negation, and uncertainty. Each receives a
+`supported`, `contradicted`, or `not_established` verdict. Only supported
+candidates are embedded and saved after the entire batch completes. Rejection leaves existing facts,
+evidence, and timestamps unchanged; invalid or unavailable checks report an
+error without saving candidates. Successfully rejected Telegram messages still
+advance their cursor, while failed checks remain retryable.
+
+This adds up to six local model requests when candidates exist; background
+capture can take longer. Extraction and all evidence checks share a 60-second
+budget. It is another model judgment, not independent proof of truth.
+Existing memories are not automatically rechecked or rewritten. Review still
+matters, and memory cannot eliminate every model error or form of drift. The
+same acceptance path applies to Circe turns run by Hermes or FreeHand.
 
 Facts use stable attribute keys such as `user.home.city`. Existing relevant and
-recent facts are supplied to extraction so a correction can reuse a key and
+recent attribute keys are supplied to extraction so a correction can reuse a key and
 replace its old value. Correctness depends on the local model choosing the same
 key; conflicting facts under different keys are not automatically resolved.
 
@@ -122,7 +140,8 @@ underlying Hermes history. Retrieval failures fall back to an ordinary prompt.
 Bounds: 2,000 facts, six facts per captured message, 500 characters per fact,
 20 pending capture jobs, and 12,000 characters per captured user message. Longer
 messages and excess jobs are skipped. The UI reports queue overflow and the
-fact limit. Capture prompts include at most 16 existing facts. Large lists in
+fact limit. Capture prompts include at most 16 existing attribute keys, without
+their fact values. Large lists in
 the review window show 100 matches at a time; search narrows the full list.
 
 ## Task history, checkpoints, and context used

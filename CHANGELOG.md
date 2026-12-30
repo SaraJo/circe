@@ -8,6 +8,11 @@ builds from [GitHub Releases](https://github.com/SaraJo/circe/releases).
 
 ### Fixed
 
+- Personal memory now checks each proposed claim against its quoted evidence
+  before saving or replacing a fact. Prior memory values, Circe context frames,
+  and Hermes Telegram-origin metadata are excluded from personal extraction.
+  The safeguards apply to both Hermes and FreeHand conversations; existing
+  memories remain available for review.
 - Personal-fact extraction captures biographical facts and facts within requests
   instead of silently treating them as ineligible. Local-model checks now probe
   a biographical fact inside a request as well as a simple preference.

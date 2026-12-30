@@ -2,6 +2,7 @@ import type { MemorySettings, MemoryView, PersonalFact } from '../../shared/memo
 import { FactStore, type StoredFact } from './store';
 import { validModel, validVector, type LocalMemoryModel } from './ollama';
 import { TaskMemory } from './tasks';
+import { personalMemoryInput } from './input';
 import type { ContextScope, PreparedContext } from '../../shared/context';
 
 export interface MemorySource { profileId: string; sessionId: string }
@@ -90,7 +91,8 @@ export class PersonalMemory implements TileMemory {
 
   private enqueueCapture(text: string, source: MemorySource, telegram?: { profileId: string; id: number }): Promise<boolean> {
     source = { profileId: source.profileId, sessionId: source.sessionId };
-    if (this.stopped || !this.store.settings().enabled || !text.trim() || text.length > 12_000) return Promise.resolve(false);
+    text = personalMemoryInput(text, telegram !== undefined);
+    if (this.stopped || !this.store.settings().enabled || text.length > 12_000) return Promise.resolve(false);
     // Bound background work. Window capture is best effort; Telegram retains
     // its cursor on failure so the importer can retry without losing a message.
     if (this.pending >= 20) { this.error = 'Memory capture is busy. A message was skipped.'; return Promise.resolve(false); }
@@ -98,6 +100,7 @@ export class PersonalMemory implements TileMemory {
     this.pending++;
     const work = this.queue.then(async () => {
       if (this.stopped || this.store.generation() !== generation || !this.store.settings().enabled) return false;
+      if (!text.trim()) return telegram ? this.store.put([], generation, telegram) : true;
       const settings = this.store.settings();
       const existing = this.store.facts();
       if (existing.length >= 2000) throw new Error('Memory has reached 2,000 facts. Review and forget unused facts to resume capture.');

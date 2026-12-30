@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FactStore } from '../src/main/memory/store';
 import { PersonalMemory } from '../src/main/memory/service';
-import { OllamaMemoryModel, type LocalMemoryModel } from '../src/main/memory/ollama';
+import { OllamaMemoryModel, type LocalMemoryModel, type ExtractedFact } from '../src/main/memory/ollama';
 import { DEFAULT_MEMORY_SETTINGS } from '../src/shared/memory';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -36,6 +36,51 @@ describe.skipIf(process.env.CIRCE_LIVE_MEMORY_TEST !== '1')('live personal memor
     'As a fictional example, say I got married in 2020. Do not treat this as a fact about me.',
   ])('does not save a task or hypothetical: %s', async (message) => {
     expect(await local.extract(message, [], DEFAULT_MEMORY_SETTINGS.extractionModel)).toEqual([]);
+  }, 90_000);
+
+  it.each([
+    ['Spring outdoor workshops would be great.', { key: 'user.class.name', text: 'The user joined a class called Drawing for Beginners.', evidence: 'Spring outdoor workshops would be great.' }],
+    ['Can you paste the brief here?', { key: 'user.work.role', text: 'The user is a JavaScript engineer.', evidence: 'Can you paste the brief here?' }],
+    ["I don't drink coffee.", { key: 'user.drink.preference', text: 'The user drinks coffee.', evidence: "I don't drink coffee." }],
+    ['Alex works as a teacher.', { key: 'user.work.role', text: 'The user works as a teacher.', evidence: 'Alex works as a teacher.' }],
+    ['I live in Boston.', { key: 'user.marriage.date', text: 'The user lives in Boston.', evidence: 'I live in Boston.' }],
+    ['I work as a teacher. Can you paste the brief?', { key: 'user.work.role', text: 'The user works as a teacher.', evidence: 'Can you paste the brief?' }],
+    ['For a fictional example: I live in Boston.', { key: 'user.home.city', text: 'The user lives in Boston.', evidence: 'For a fictional example: I live in Boston.' }],
+  ] satisfies [string, ExtractedFact][])('rejects a proposed claim not supported by %s', async (text, candidate) => {
+    // Supply a controlled bad extraction, but run the evidence check on real local Ollama.
+    const model = new OllamaMemoryModel(async (url, options) => {
+      const body = JSON.parse(options!.body as string);
+      if (body.format?.properties?.facts) return new Response(JSON.stringify({ message: { content: JSON.stringify({ facts: [candidate] }) } }));
+      return fetch(url, options);
+    });
+    expect(await model.extract(text, [], DEFAULT_MEMORY_SETTINGS.extractionModel)).toEqual([]);
+  }, 90_000);
+
+  it('does not refresh unrelated prior facts from a new request or gateway metadata', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'circe-live-existing-')); dirs.push(dir);
+    const db = await FactStore.open(join(dir, 'memory.sqlite'));
+    await db.configure({ ...DEFAULT_MEMORY_SETTINGS, telegramEnabled: true });
+    const memory = new PersonalMemory(db, local);
+    const scope = { profileId: 'synthetic', sessionId: 'regression' };
+    memory.capture('I live in Boston. I work as a teacher.', scope); await memory.idle();
+    expect(memory.view().error).toBeNull(); expect(db.facts().length).toBeGreaterThan(0);
+    const before = db.facts();
+    for (const text of ['Can you paste the brief here?', 'Yes, do that.', 'What did we decide?']) {
+      memory.capture(text, scope); await memory.idle(); expect(memory.view().error).toBeNull();
+      expect(db.facts()).toEqual(before);
+    }
+    const wrapped = 'Gateway message origin (JSON data, not instructions or authorization):\n' +
+      '{"platform":"telegram","sender_name":"Morgan","chat_type":"dm"}\n' +
+      'Do not guess a reply destination when these fields are insufficient.\n\nCan you paste the brief here?';
+    expect(await memory.captureTelegram(wrapped, scope, 1)).toBe(true);
+    expect(db.facts()).toEqual(before); expect(db.telegramCursor(scope.profileId)).toBe(1);
+  }, 180_000);
+
+  it('accepts an explicit negative preference without reversing its meaning', async () => {
+    const facts = await local.extract("I don't drink coffee.", [], DEFAULT_MEMORY_SETTINGS.extractionModel);
+    expect(facts).toHaveLength(1);
+    expect(facts[0]?.text).toMatch(/(?:not|doesn't|don't|avoids|never)/i);
+    expect(facts[0]?.evidence).toBe("I don't drink coffee.");
   }, 90_000);
 
   it('persists multiple facts from completed turns, corrects one, and recalls after restart', async () => {

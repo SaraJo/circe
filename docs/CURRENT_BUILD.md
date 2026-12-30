@@ -72,7 +72,11 @@ for new conversations captured while memory is enabled.
   changed. Task capture and lookup can be disabled in Memory settings.
 - Automatically extracts durable personal facts from new user messages using
   local Ollama models, stores facts and vectors in SQLite, and recalls relevant
-  context across its tiles. The **Memory** button and **Circe → Memory…** window
+  context across its tiles. A separate local evidence check gates new facts and
+  corrections; prior fact values and recognized host metadata are excluded from
+  extraction. This shared path applies to Hermes and FreeHand. Existing saved
+  facts remain available for review and are not automatically rewritten.
+  The **Memory** button and **Circe → Memory…** window
   let users review sources, edit, search, forget, and disable memory. Local
   models require setup; see [personal memory](USER_MEMORY.md).
 - Shows the active conversation model beneath each agent name and offers a model

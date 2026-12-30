@@ -175,12 +175,119 @@ describe('local Ollama boundary', () => {
     return vi.fn(async () => new Response(JSON.stringify(responses.shift()), { status: 200 })) as unknown as ReturnType<typeof vi.fn> & typeof fetch;
   }
 
+  it('rejects an unrelated exact quote without replacing an existing fact or its evidence', async () => {
+    const db = await store(); const previous = fact(); await db.put([previous], db.generation());
+    const request = http([{}, { message: { content: JSON.stringify({ facts: [
+      { key: previous.key, text: 'The user lives in Boston.', evidence: 'Spring outdoor workshops would be great.' },
+    ] }) } }, { message: { content: '{"verdict":"not_established"}' } }]);
+    const memory = new PersonalMemory(db, new OllamaMemoryModel(request));
+    memory.capture('Spring outdoor workshops would be great.', source);
+    await memory.idle();
+    expect(db.facts()).toEqual([previous]);
+    expect(memory.view().error).toBeNull();
+    const chats = request.mock.calls.filter(([url]) => url.endsWith('/chat')).map(([, options]) => JSON.parse(options.body));
+    expect(chats).toHaveLength(2);
+    expect(JSON.stringify(chats)).not.toContain(previous.text);
+    expect(JSON.stringify(chats)).not.toContain(previous.evidence);
+  });
+
+  it('accepts only independently supported candidates in a mixed extraction', async () => {
+    const request = http([{}, { message: { content: JSON.stringify({ facts: [
+      { key: 'user.work.role', text: 'The user works as a teacher.', evidence: 'I work as a teacher.' },
+      { key: 'user.class.name', text: 'The user joined Drawing for Beginners.', evidence: 'Spring outdoor workshops would be great.' },
+    ] }) } }, { message: { content: '{"verdict":"supported"}' } }, { message: { content: '{"verdict":"not_established"}' } }]);
+    expect(await new OllamaMemoryModel(request).extract('I work as a teacher. Spring outdoor workshops would be great.', [], 'local')).toEqual([
+      { key: 'user.work.role', text: 'The user works as a teacher.', evidence: 'I work as a teacher.' },
+    ]);
+  });
+
+  it.each(['{}', 'null', '{"verdict":"maybe"}', '{"verdict":true}', '{"verdict":["supported"]}', '{"verdict":'])('fails closed on an invalid evidence check: %s', async (content) => {
+    const request = http([{}, { message: { content: JSON.stringify({ facts: [
+      { key: 'user.home.city', text: 'The user lives in Boston.', evidence: 'I live in Boston.' },
+    ] }) } }, { message: { content } }]);
+    await expect(new OllamaMemoryModel(request).extract('I live in Boston.', [], 'local')).rejects.toThrow(/evidence check/i);
+  });
+
+  it('preserves saved facts and reports an unavailable evidence check', async () => {
+    const db = await store(); const previous = fact(); await db.put([previous], db.generation());
+    const request = http([{}, { message: { content: JSON.stringify({ facts: [
+      { key: previous.key, text: 'The user lives in Boston.', evidence: 'I moved to Boston.' },
+    ] }) } }]);
+    request.mockImplementationOnce(async () => new Response('{}'))
+      .mockImplementationOnce(async () => new Response(JSON.stringify({ message: { content: JSON.stringify({ facts: [
+        { key: previous.key, text: 'The user lives in Boston.', evidence: 'I moved to Boston.' },
+      ] }) } })))
+      .mockImplementationOnce(async () => new Response('{}', { status: 503 }));
+    const memory = new PersonalMemory(db, new OllamaMemoryModel(request));
+    memory.capture('I moved to Boston.', source); await memory.idle();
+    expect(db.facts()).toEqual([previous]);
+    expect(memory.view().error).toContain('503');
+  });
+
+  it('does not persist a partially checked batch when a later verdict fails', async () => {
+    const db = await store();
+    const request = http([{}, { message: { content: JSON.stringify({ facts: [
+      { key: 'user.home.city', text: 'The user lives in Boston.', evidence: 'I live in Boston.' },
+      { key: 'user.work.role', text: 'The user works as a teacher.', evidence: 'I work as a teacher.' },
+    ] }) } }, { message: { content: '{"verdict":"supported"}' } }, { message: { content: '{}' } }]);
+    const memory = new PersonalMemory(db, new OllamaMemoryModel(request));
+    memory.capture('I live in Boston. I work as a teacher.', source); await memory.idle();
+    expect(db.facts()).toEqual([]);
+    expect(memory.view().error).toMatch(/evidence check/);
+  });
+
+  it('keeps the entire extraction and evidence pass within one time budget', async () => {
+    let elapsed = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
+    const request = vi.fn(async (_url: unknown, options: RequestInit) => {
+      const body = JSON.parse(options.body as string);
+      if (!body.format) return new Response('{}');
+      elapsed = 60_001;
+      return new Response(JSON.stringify({ message: { content: JSON.stringify({ facts: [
+        { key: 'user.home.city', text: 'The user lives in Boston.', evidence: 'I live in Boston.' },
+      ] }) } }));
+    }) as unknown as ReturnType<typeof vi.fn> & typeof fetch;
+    try {
+      await expect(new OllamaMemoryModel(request).extract('I live in Boston.', [], 'local')).rejects.toThrow(/evidence check took too long/i);
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally { clock.mockRestore(); }
+  });
+
+  it('supplies the proposed attribute for validation before replacing an unrelated memory', async () => {
+    const db = await store();
+    const previous = { ...fact(), key: 'user.marriage.date', text: 'The user married Alex in 2020.', evidence: 'Alex and I got married in 2020.' };
+    await db.put([previous], db.generation());
+    const request = http([{}, { message: { content: JSON.stringify({ facts: [
+      { key: previous.key, text: 'The user lives in Boston.', evidence: 'I live in Boston.' },
+    ] }) } }, { message: { content: '{"verdict":"not_established"}' } }]);
+    const memory = new PersonalMemory(db, new OllamaMemoryModel(request));
+    memory.capture('I live in Boston.', source); await memory.idle();
+    expect(db.facts()).toEqual([previous]);
+    const evidence = JSON.parse(request.mock.calls[2]![1].body);
+    expect(JSON.parse(evidence.messages[1].content).attribute_key).toBe(previous.key);
+  });
+
+  it.each([
+    ['{"verdict":"not_established"}', true, 1],
+    ['{"verdict":"maybe"}', false, 0],
+  ] as const)('advances Telegram only for a completed evidence check: %s', async (content, completed, cursor) => {
+    const db = await store(); await db.configure({ ...db.settings(), telegramEnabled: true });
+    const previous = fact(); await db.put([previous], db.generation());
+    const request = http([{}, { message: { content: JSON.stringify({ facts: [
+      { key: previous.key, text: previous.text, evidence: 'Can you paste the brief here?' },
+    ] }) } }, { message: { content } }]);
+    const memory = new PersonalMemory(db, new OllamaMemoryModel(request));
+    expect(await memory.captureTelegram('Can you paste the brief here?', { ...source, profileId: 'default' }, 1)).toBe(completed);
+    expect(db.telegramCursor('default')).toBe(cursor);
+    expect(db.facts()).toEqual([previous]);
+  });
+
   it('only accepts extracted facts grounded in an exact quote from the user', async () => {
     const request = http([{}, { message: { content: JSON.stringify({ facts: [
       { key: 'user.home.city', text: 'The user lives in Boston.', evidence: 'I live in Boston.' },
       { key: 'user.job', text: 'The user is a doctor.', evidence: 'I am a doctor.' },
       { key: '../../oops', text: 'Bad key', evidence: 'Boston' },
-    ] }) } }]);
+    ] }) } }, { message: { content: '{"verdict":"supported"}' } }]);
     const result = await new OllamaMemoryModel(request).extract('I live in Boston.', [], 'qwen3:4b');
     expect(result).toHaveLength(1);
     const chat = JSON.parse(request.mock.calls[1]![1].body);
@@ -220,14 +327,15 @@ describe('local Ollama boundary', () => {
   it('checks real embedding and extraction responses rather than model presence alone', async () => {
     const content = JSON.stringify({ facts: [{ key: 'user.color.preference', text: 'The user prefers blue.', evidence: 'My favorite color is blue.' }] });
     const biography = JSON.stringify({ facts: [{ key: 'user.marriage.date', text: 'The user married Alex on June 14, 2020.', evidence: 'Alex and I got married on June 14, 2020.' }] });
-    const request = http([{}, {}, { embeddings: [[1, 0]] }, {}, { message: { content } }, {}, { message: { content: biography } }]);
+    const verified = { message: { content: '{"verdict":"supported"}' } };
+    const request = http([{}, {}, { embeddings: [[1, 0]] }, {}, { message: { content } }, verified, {}, { message: { content: biography } }, verified]);
     await expect(new OllamaMemoryModel(request).check(DEFAULT_MEMORY_SETTINGS)).resolves.toContain('ready');
     expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
-      '/api/show', '/api/show', '/api/embed', '/api/show', '/api/chat', '/api/show', '/api/chat',
+      '/api/show', '/api/show', '/api/embed', '/api/show', '/api/chat', '/api/chat', '/api/show', '/api/chat', '/api/chat',
     ]);
     const empty = new OllamaMemoryModel(http([{}, {}, { embeddings: [[1, 0]] }, {}, { message: { content: '{"facts":[]}' } }]));
     await expect(empty.check(DEFAULT_MEMORY_SETTINGS)).rejects.toThrow('did not capture the sample preference');
-    const preferenceOnly = new OllamaMemoryModel(http([{}, {}, { embeddings: [[1, 0]] }, {}, { message: { content } }, {}, { message: { content: '{"facts":[]}' } }]));
+    const preferenceOnly = new OllamaMemoryModel(http([{}, {}, { embeddings: [[1, 0]] }, {}, { message: { content } }, verified, {}, { message: { content: '{"facts":[]}' } }]));
     await expect(preferenceOnly.check(DEFAULT_MEMORY_SETTINGS)).rejects.toThrow('missed a personal fact inside a request');
   });
 
