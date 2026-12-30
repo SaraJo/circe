@@ -23,6 +23,7 @@ Run from the repository root with existing dependencies:
 From `website/`: `npm start` for development, `npm run typecheck`, `npm run build`, and `npm run serve` for a production preview. Start/build automatically run `npm run sync`; no website test or lint script is defined.
 
 Vitest uses the Node environment and `test/**/*.test.ts`; runtime fakes live in `test/fake/`. Live tests are opt-in:
+- `CIRCE_TEST_HERMES_BIN=/absolute/path/to/hermes npm test -- test/hermes.live.test.ts` uses installed Hermes 1.1.2 managed dependencies, an isolated home, and a synthetic loopback model. Set `CIRCE_TEST_HERMES_HOME` for a nonstandard install home.
 - `CIRCE_TEST_FREEHAND_BIN=/absolute/path/to/freehand npm test -- test/freehand.live.test.ts`
 - `CIRCE_LIVE_MEMORY_TEST=1 npm test -- test/memory.live.test.ts` requires the local Ollama setup documented in `docs/USER_MEMORY.md`.
 Report skipped live tests explicitly. Windows CI runs typecheck, tests, and `dist:win`; docs CI runs website typecheck and build.

@@ -198,10 +198,24 @@ npm test
 npm run typecheck
 ```
 
-The tests never touch a real Hermes install. `test/fake/hermes.ts` implements the
+The default tests use isolated fixtures. `test/fake/hermes.ts` implements the
 same `HermesRuntime` interface the app uses, backed by three scenarios - a machine
 with no Hermes, a fresh Hermes install, and an install that already has seven
 configured agents. That is how the off-machine cases are covered.
+
+To check an installed Hermes runtime explicitly:
+
+```bash
+CIRCE_TEST_HERMES_BIN=/absolute/path/to/hermes npm test -- test/hermes.live.test.ts
+```
+
+Verified on macOS with stable Hermes **1.1.2** (`d8778557d325`). This opt-in test
+uses the installed runtime and clones its managed dependencies into a temporary
+home. It uses synthetic data and a loopback model endpoint, without copying
+provider credentials or personal conversations. It checks context search/read,
+model switching, deny/allow-once approvals, and history plus context lookup after
+an ACP and gateway restart. It does not test a hosted provider's responses.
+For a nonstandard installation home, also set `CIRCE_TEST_HERMES_HOME`.
 
 ## Building installers
 
@@ -220,4 +234,6 @@ comparison.
 
 The automated suite, typecheck, production build, DMG creation, and packaged
 onboarding-window launch have been verified. A complete onboarding run on a
-clean Mac and a real Hermes permission-card walkthrough remain release checks.
+clean Mac and all Hermes permission-card actions remain release checks.
+An isolated Hermes 1.1.2 tile walkthrough covers streaming, model switching,
+and deny/allow-once approval cards; it uses a synthetic model endpoint.

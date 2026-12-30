@@ -133,6 +133,13 @@ after user feedback demonstrates the need.
 Automated tests, TypeScript checking, the production build, DMG creation, and a
 packaged onboarding-window launch pass on the development machine.
 
+Stable Hermes 1.1.2 (`d8778557d325`) is verified on macOS using the installed
+runtime with an isolated home and synthetic loopback model. The opt-in
+`test/hermes.live.test.ts` checks context search/read, model switching,
+deny/allow-once approvals, and session history plus context lookup after an ACP
+and gateway restart. Hosted-provider inference and native Windows runtime
+compatibility are not covered by this test. See [test setup](../README.md#tests).
+
 Before public release:
 
 1. Exercise a real Hermes permission request through every card action.
