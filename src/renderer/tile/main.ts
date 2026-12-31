@@ -10,6 +10,8 @@ import { applyFace, initials } from '../face';
 import { nextToolTitle, toolLabel } from './toolLabel';
 import { commandPreview, permissionOutcomeLabel } from './permission';
 import { renderMarkdown } from './markdown';
+import { CronView } from './cron';
+import type { CronSnapshot } from '../../shared/cron';
 import {
   compactTokenCount,
   contextPressure,
@@ -34,6 +36,7 @@ interface TileApi {
   filePath(file: File): string;
   changeModel(modelId: string): void;
   newTab(): void;
+  cronJobs(): Promise<CronSnapshot>;
   chooseHarness(): void;
   switchTab(index: number): void;
   clearTab(): void;
@@ -102,6 +105,9 @@ let pressure: ContextPressure | null = null;
 let previousUsed = 0;
 let compactionCount = 0;
 let handoffRunning = false;
+const cron = new CronView(() => circe.cronJobs(), () => {
+  renderTabs(tabsView ?? { count: 1, activeIndex: 0, busy: true, supported: false });
+});
 
 if (isOrchestrator) {
   document.getElementById('orchestrator-help')!.hidden = false;
@@ -214,18 +220,19 @@ function renderTabs(view: TileTabsView): void {
   tabsView = view;
   renderModels(view);
   const harness = view.harness ?? 'hermes';
+  cron.setHarness(harness);
   const label = harnessLabel(harness);
   harnessButton.textContent = harness === 'freehand' ? 'FreeHand · no approvals' : label;
   harnessButton.disabled = !view.canChangeHarness;
   harnessButton.title = harness === 'freehand'
     ? 'FreeHand runs commands without approval prompts. Click to change harness.'
     : 'Choose this agent’s harness';
-  tabs.hidden = !view.supported;
-  if (!view.supported) return;
+  tabs.hidden = !view.supported && !cron.hasTab;
+  newTab.hidden = !view.supported;
   tabList.replaceChildren();
   for (let index = 0; index < view.count; index++) {
     const item = document.createElement('div');
-    item.className = `conversation-tab${index === view.activeIndex ? ' active' : ''}`;
+    item.className = `conversation-tab${index === view.activeIndex && !cron.active ? ' active' : ''}`;
 
     const select = document.createElement('button');
     select.type = 'button';
@@ -234,9 +241,12 @@ function renderTabs(view: TileTabsView): void {
     select.textContent = title;
     select.title = title;
     select.role = 'tab';
-    select.setAttribute('aria-selected', String(index === view.activeIndex));
-    select.disabled = !(view.canSwitch ?? !view.busy);
-    select.addEventListener('click', () => circe.switchTab(index));
+    select.setAttribute('aria-selected', String(index === view.activeIndex && !cron.active));
+    select.disabled = index !== view.activeIndex && !(view.canSwitch ?? !view.busy);
+    select.addEventListener('click', () => {
+      cron.hide();
+      if (index !== view.activeIndex) circe.switchTab(index);
+    });
 
     const close = document.createElement('button');
     close.type = 'button';
@@ -245,14 +255,16 @@ function renderTabs(view: TileTabsView): void {
     close.title = 'Close conversation';
     close.setAttribute('aria-label', `Close ${title}`);
     close.disabled = !(view.canClose ?? !view.busy);
+    close.hidden = !view.supported;
     close.addEventListener('click', () => circe.closeTab(index));
     item.append(select, close);
     tabList.append(item);
   }
+  cron.appendTab(tabList);
   updateTabScroll();
   tabList.scrollLeft = scrollLeft;
-  if (revealActive) {
-    const active = tabList.children[view.activeIndex];
+  if (revealActive || cron.active) {
+    const active = cron.active ? tabList.lastElementChild : tabList.children[view.activeIndex];
     if (active) {
       const bounds = active.getBoundingClientRect();
       const viewport = tabList.getBoundingClientRect();
@@ -478,6 +490,7 @@ circe.onTabs((value) => {
 });
 
 function startNewTab(): void {
+  cron.hide();
   circe.newTab();
   input.focus();
 }

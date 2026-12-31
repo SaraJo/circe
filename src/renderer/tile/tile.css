@@ -176,6 +176,60 @@ footer {
   gap: 12px;
   margin-bottom: 8px;
 }
+#cron-button {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--tile-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+#cron-button:hover, #cron-button[aria-pressed="true"] { background: rgba(255, 255, 255, 0.1); }
+#cron-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  -webkit-app-region: no-drag;
+}
+#cron-button[hidden], #cron-panel[hidden], #new-tab[hidden], .tab-close[hidden],
+.tile.cron-open #log, .tile.cron-open #context-health,
+.tile.cron-open #permissions, .tile.cron-open footer, .tile.cron-open #task-approval-status,
+.tile.cron-open #attachment-preview, .tile.cron-open #attachment-status { display: none; }
+.cron-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cron-heading h2 { font-size: 16px; }
+.cron-heading button {
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--tile-border);
+  border-radius: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.cron-heading button:disabled { opacity: 0.5; cursor: default; }
+.cron-job {
+  padding: 12px;
+  margin: 10px 0;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.cron-job.needs-attention { border-color: #e6a16b; }
+.cron-job h3 { margin: 0 0 4px; font-size: 14px; }
+.cron-outcome { color: var(--accent); margin: 0 0 10px; }
+.cron-job dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; }
+.cron-job dt { opacity: 0.7; }
+.cron-job dd { margin: 0; }
+.cron-job pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.cron-error { border-left: 2px solid #e6a16b; padding-left: 8px; margin: 10px 0; }
+.cron-job summary { cursor: pointer; }
+.cron-job small { display: block; margin-top: 10px; opacity: 0.65; }
 .agent-identity {
   display: flex;
   flex-direction: column;

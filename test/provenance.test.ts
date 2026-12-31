@@ -32,6 +32,8 @@ describe('avatar provenance (spec §10.7)', () => {
       'docs/images/circe-tile-closeup.png',
       // Original generated README illustration; not bundled character avatars.
       'docs/images/circe-header.png',
+      // Offline app screenshot with a synthetic persona, initials and schedule data only.
+      'docs/images/cron-inspector.png',
       // Captioned edit of the user-provided recording, approved for the README.
       'docs/media/circe-demo.gif',
       // Documentation-site derivatives of the same screenshots, demo, and app icon.

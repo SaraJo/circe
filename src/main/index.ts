@@ -19,6 +19,7 @@ import { ContextServer } from './memory/contextServer';
 import { TelegramCapture } from './memory/telegram';
 import { LocalTelegramReader } from './hermes/telegram';
 import { RealHermes } from './hermes/real';
+import { readTileCronJobs } from './cron';
 import { Wizard } from './wizard';
 import { adaptTileWindow, createTileWindow, createWizardWindow } from './windows';
 import { AcpClient, isPermissionChoice } from './acp';
@@ -402,6 +403,10 @@ function registerIpc(): void {
   // Routed by sender, never by a profile id the renderer supplies: a tile
   // renders unsanitized agent output into a window holding `send()`, so a
   // renderer that could name its own profile could name someone else's.
+  ipcMain.handle('tile:cron', (e) => {
+    if (e.senderFrame !== e.sender.mainFrame) throw new Error('Unknown agent frame.');
+    return readTileCronJobs(hermes, tiles, e.sender);
+  });
   ipcMain.on('tile:prompt', (e, text: unknown) => {
     const profileId = tiles.profileForSender(e.sender);
     if (profileId === null) return;

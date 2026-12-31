@@ -54,6 +54,20 @@ GIF image up to 5 MB. Review the preview, add an optional message, and select
 Image previews in reopened conversations depend on what Hermes returns during
 history replay; some Hermes versions replay only the text.
 
+On Hermes tiles, click the **clock** beside an agent's name to open its **Cron jobs** tab.
+Each job shows its schedule, last run, next run, latest outcome, and consecutive
+failure count. Expand **Task instructions** to see what the job was asked to do.
+Run errors, delivery errors, and pause reasons appear when Hermes records them;
+unknown outcomes are labeled explicitly. Active jobs more than 15 minutes past
+their next run are marked overdue. Failed and overdue jobs appear first.
+
+The tab refreshes every 30 seconds while visible; click **Refresh** to check
+immediately. Times use your local time zone. Return to a conversation tab to
+continue chatting. This inspector reads only the agent's own cron store and
+does not run or modify jobs. It shows the latest recorded outcome, rather than
+a complete execution history. Completed jobs disappear if Hermes prunes them
+from its store. FreeHand schedules are not supported.
+
 Circe never wires up an MCP server itself. That is a conversation you have with
 your orchestrator, which is what the skill teaches it to do.
 

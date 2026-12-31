@@ -25,6 +25,7 @@
             <svg width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
           </button>
         </div>
+        <button id="cron-button" type="button" title="View Hermes cron jobs" aria-label="View Hermes cron jobs" aria-pressed="false" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></button>
       </header>
       <div id="model-settings" popover="auto" role="dialog" aria-labelledby="model-settings-title">
         <div class="model-settings-heading"><span id="model-settings-title">Conversation settings</span><span class="settings-scope">This chat</span></div>
@@ -71,6 +72,7 @@
         </div>
       </section>
       <div id="log"></div>
+      <section id="cron-panel" role="tabpanel" aria-labelledby="cron-tab" hidden></section>
       <div id="task-approval-status" class="permission-more" role="status" hidden>YOLO this task · Actions approved automatically until this task ends or you send a new message.</div>
       <div id="permissions" aria-label="Tool approvals" aria-live="polite"></div>
       <div id="attachment-preview" hidden></div>
