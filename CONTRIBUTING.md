@@ -14,15 +14,15 @@ to land a change is to match the shape of what's already there.
 
 ## Getting set up
 
-```bash
-git clone https://github.com/SaraJo/circe.git
-cd circe
-npm install
-npm run dev
-```
+Follow [Running from source](README.md#running-from-source) for platform and
+Node.js requirements, locked dependency installation with `npm ci`, and starting
+the development app. See [Development configuration](README.md#development-configuration)
+for executable paths and isolated onboarding with a temporary Hermes home.
 
-You need a working `hermes` binary on your PATH and at least one model provider
-configured. See https://hermes-agent.nousresearch.com/docs.
+Circe launches Hermes at the platform default executable path or the absolute
+path supplied in `CIRCE_HERMES_BIN`; having `hermes` on `PATH` alone is not enough.
+Configure a model provider in the selected `HERMES_HOME` before onboarding, and
+fully quit a running Circe instance before launching your development build.
 
 ## Before you open a PR
 
